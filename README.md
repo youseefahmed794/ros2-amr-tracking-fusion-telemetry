@@ -101,6 +101,7 @@ applying linear traction correction makes localization worse.
 
 Run scripts/reproduce_twin_audit.py with a fresh output directory to reproduce
 the fixed protocol. New slip/twin/replay tests are registered with CTest.
+Step-by-step checks and their scope: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Gazebo and remaining work
 
