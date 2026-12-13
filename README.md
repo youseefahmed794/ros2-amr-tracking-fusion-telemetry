@@ -90,18 +90,35 @@ python3 scripts/standalone_benchmark_colab.py --seed 42 --output-dir /tmp/amr-be
 python3 scripts/long_localization_check.py --duration 240 --seed 42 --output /tmp/amr-long-new.json
 ```
 
-## Offline slip-aware twin audit
+## Offline slip-aware twin audit and multi-trajectory generalization study
 
-The ROS-independent AMRDigitalTwin now rejects duplicate/out-of-order timestamps,
+The ROS-independent `AMRDigitalTwin` rejects duplicate/out-of-order timestamps,
 and its replay aligns truth, EKF pose, and reference to sensor acquisition time.
 It remains an offline simulation mirror; it does not control the robot or replace
 live localization. The [audit and reproduction guide](docs/TWIN_AUDIT.md) includes
-40 full-twin and 40 paired ablation trials, including a yaw-only case where
-applying linear traction correction makes localization worse.
+40 full-twin and 40 paired ablation trials, and `scripts/reproduce_twin_audit.py`
+verifies those frozen archived results within `1e-12`.
 
-Run scripts/reproduce_twin_audit.py with a fresh output directory to reproduce
-the fixed protocol. New slip/twin/replay tests are registered with CTest.
-Step-by-step checks and their scope: [docs/VERIFICATION.md](docs/VERIFICATION.md).
+Building on that audit without modifying any of the eight archive-locked files,
+the **[560-trial Digital Twin observability and mismatch study](docs/DIGITAL_TWIN_EXPERIMENT.md)**
+evaluates four paired estimators (`VelocityEKF`, `NoTractionTwin`, `AMRDigitalTwin`,
+and rotational-SNR-weighted `ExcitationGatedTwin`) across four trajectory curvature
+regimes (`figure_eight`, `constant_circle`, `warehouse_stadium`, `straight_line`),
+seven slip/sensor-fault mechanisms (`nominal`, `slip_matched`, `slip_half_linear`,
+`slip_linear_only`, `slip_yaw_only`, `4 s` `sensor_imu_dropout`, and `+0.035 rad/s`
+`sensor_gyro_bias_step`), and 20 independent seeds (`2001..2020`, `2,240` scored
+trajectories with `10,000`-resample paired bootstrap 95% CIs):
+
+![Multi-Trajectory Digital Twin Comparison](docs/experiments_twin_generalization/comparison.png)
+
+- `ExcitationGatedTwin` reduces `AMRDigitalTwin`'s `slip_yaw_only` excess error by
+  **65.1%–79.2%** across all turning trajectories, prevents straight-aisle `s_min`
+  collapse under a sudden gyro bias step (`2.6135 -> 1.1778 m`), and maintains
+  **`0.0504–0.1804 m` RMSE** across a `4 s` IMU dropout via wheel-yaw fallback,
+  while confirming theoretical unobservability under pure longitudinal (`slip_linear_only`)
+  and zero-turn (`straight_line`) slip.
+- Reproduce via `scripts/run_twin_experiment.py`; all unit and `CTest` checks are
+  documented in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 ## Gazebo and remaining work
 
