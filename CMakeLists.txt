@@ -28,7 +28,7 @@ foreach(node ekf_localization_node adaptive_controller_node telemetry_bridge_nod
   install(PROGRAMS scripts/${node}.py DESTINATION lib/${PROJECT_NAME} RENAME ${node})
   install(PROGRAMS scripts/${node}.py DESTINATION lib/${PROJECT_NAME})
 endforeach()
-install(PROGRAMS scripts/standalone_benchmark_colab.py scripts/ros_smoke_test.py scripts/hybrid_smoke_test.py scripts/run_experiments.py scripts/simulation_smoke_test.py scripts/measure_timing.py scripts/validate_gyro_bias.py scripts/long_localization_check.py
+install(PROGRAMS scripts/standalone_benchmark_colab.py scripts/ros_smoke_test.py scripts/hybrid_smoke_test.py scripts/run_experiments.py scripts/simulation_smoke_test.py scripts/measure_timing.py scripts/validate_gyro_bias.py scripts/long_localization_check.py scripts/run_twin_experiment.py
   DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY launch docs config urdf worlds rviz DESTINATION share/${PROJECT_NAME})
 install(FILES LICENSE THIRD_PARTY_NOTICES.md README.md DESTINATION share/${PROJECT_NAME})
@@ -58,6 +58,10 @@ if(BUILD_TESTING)
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
     ENV OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
     TIMEOUT 60)
+  ament_add_pytest_test(twin_experiment test/test_twin_experiment.py
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+    ENV OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp/amr-twin-mpl
+    TIMEOUT 90)
   ament_add_pytest_test(runtime_nodes test/test_runtime_nodes.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
     ENV ROS_DOMAIN_ID=183 ROS_LOG_DIR=/tmp/amr-runtime-node-tests OPENBLAS_NUM_THREADS=1
