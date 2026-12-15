@@ -3,7 +3,6 @@ import math
 import json
 import rclpy
 from rclpy.node import Node
-from rclpy.executors import ExternalShutdownException
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu
@@ -32,8 +31,8 @@ class EKFLocalizationNode(Node):
     State vector: x = [px, py, theta, v, omega, gyro_bias]^T
     """
 
-    def __init__(self):
-        super().__init__('ekf_localization_node')
+    def __init__(self, *, context=None):
+        super().__init__('ekf_localization_node', context=context)
 
         # Declare explicit parameters with default values
         self.declare_parameter('publish_rate_hz', 50.0)
@@ -160,16 +159,8 @@ class EKFLocalizationNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = EKFLocalizationNode()
-    try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    from .managed_spin import run_node
+    run_node(EKFLocalizationNode, args)
 
 
 if __name__ == '__main__':

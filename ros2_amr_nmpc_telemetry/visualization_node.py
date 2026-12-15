@@ -9,8 +9,8 @@ from .core import reference
 
 
 class VisualizationNode(Node):
-    def __init__(self):
-        super().__init__('amr_visualization')
+    def __init__(self, *, context=None):
+        super().__init__('amr_visualization', context=context)
         self.tf = TransformBroadcaster(self)
         self.paths = {'true': Path(), 'estimated': Path()}
         self.path_publishers = {name: self.create_publisher(Path, '/simulation/'+name+'_path', 10)
@@ -57,12 +57,5 @@ class VisualizationNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VisualizationNode()
-    try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok(): rclpy.shutdown()
+    from .managed_spin import run_node
+    run_node(VisualizationNode, args)

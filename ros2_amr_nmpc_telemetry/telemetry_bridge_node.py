@@ -11,8 +11,8 @@ from std_msgs.msg import String
 
 
 class TelemetryBridgeNode(Node):
-    def __init__(self):
-        super().__init__('telemetry_bridge_node')
+    def __init__(self, *, context=None):
+        super().__init__('telemetry_bridge_node', context=context)
         self.host = self.declare_parameter('ws_host', '127.0.0.1').value
         self.port = self.declare_parameter('ws_port', 8765).value
         self.timeout = self.declare_parameter('telemetry_timeout_sec', 0.5).value
@@ -81,13 +81,5 @@ class TelemetryBridgeNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = TelemetryBridgeNode()
-    try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
-        pass
-    finally:
-        node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+    from .managed_spin import run_node
+    run_node(TelemetryBridgeNode, args)
