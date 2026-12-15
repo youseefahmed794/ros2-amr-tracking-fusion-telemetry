@@ -4,6 +4,12 @@ I use this project to study trajectory tracking and wheel/IMU sensor fusion for 
 
 The controller uses a **Lyapunov-style nonlinear tracking law with integral action**, command saturation, and a linear acceleration limit. There is no NMPC optimizer or online gain adaptation. The historical ROS package and Python module name remains `ros2_amr_nmpc_telemetry` for compatibility; the repository name describes the implemented capabilities.
 
+## Verified Gazebo demo
+
+[Watch the recorded figure-eight and see the pinned demo source](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/releases/tag/demo-gazebo-tracking-2026-12). In a separate headless rerun of that exact code on Ubuntu 24.04 with ROS 2 Jazzy and Gazebo Harmonic, tracking RMSE was **0.083 m** against Gazebo ground truth over **20.07 simulated seconds** (510 paired tracking samples). In that simulated fault check the command watchdog stopped the base after controller loss, and the base recovered after commands resumed.
+
+The Gazebo launch also delivered live controller telemetry to a localhost WebSocket client; the browser dashboard was not tested. A separate [shutdown fix](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/tree/review/gazebo-graceful-shutdown-2026-12) was verified on a review branch and is not part of this tagged demo. These checks do not establish wheel-slip correction, real-time guarantees, or hardware safety.
+
 ## Implemented system
 
 | Node | Inputs | Outputs / role |
@@ -96,7 +102,7 @@ Run the graphical simulation with `ros2 launch ros2_amr_nmpc_telemetry amr_gazeb
 
 The Gazebo model places its 8 kg chassis mass 75 mm behind the drive axle and bounds linear acceleration and braking at 2.5 m/s² to limit pitch. The configured gyro has zero bias and 0.01 rad/s white noise. This launch fixes bias to zero and uses variance 0.0001 so contact-induced wheel yaw error cannot become a learned gyro offset. The numerical model keeps its original bias estimation. The 25 Hz wall timer reduces repeated clock samples under rendering load. A frozen clock still produces stop commands and the independent 0.2 s command watchdog remains active. Slow simulation or lost sensor data can still interrupt motion.
 
-The optional Gazebo launch is `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=false rviz:=false`. It uses simulated time, DiffDrive/IMU plugins, a ROS bridge, the C++ controller, and a command gate. A [historical run before the Gazebo model changes](docs/release/host-gazebo-20261020T192814Z/gazebo.json) reports 0.8024 m tracking RMSE over 20.027 simulated seconds, with controller-stall stopping and recovery. This short run is limited evidence: Gazebo tracking remains substantially imperfect, and there is no full Gazebo fault matrix, long-duration validation, or hardware validation. The physical sensor axes, offsets, contacts, and failure behavior still require review.
+The optional Gazebo launch is `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=false rviz:=false`. It uses simulated time, DiffDrive/IMU plugins, a ROS bridge, the C++ controller, and a command gate. A [historical run before the Gazebo model changes](docs/release/host-gazebo-20261020T192814Z/gazebo.json) reports 0.8024 m tracking RMSE over 20.027 simulated seconds, with controller-stall stopping and recovery. This value predates the release demo and is not the current smoke-check value. There is no full Gazebo fault matrix, long-duration validation, or hardware validation. The physical sensor axes, offsets, contacts, and failure behavior still require review.
 
 LiDAR integration, SLAM Toolbox, and Nav2 are **planned, not implemented**. Other planned work includes external pose correction, wheel-slip handling, improved Gazebo tracking, hardware sensor calibration and testing, and broader runtime stress tests. Velocity-only sensing cannot recover absolute pose after slip or outages. No obstacle avoidance, hardware safety certification, or hard real-time guarantee is claimed.
 
