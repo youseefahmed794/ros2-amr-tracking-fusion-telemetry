@@ -22,7 +22,7 @@ The controller uses a **Lyapunov-style nonlinear tracking law with integral acti
 | `visualization_node` | ground truth, filtered odometry | `/simulation/true_path`, `/simulation/estimated_path`, `/simulation/reference_path`, display TF |
 | `command_watchdog_node` (Gazebo only) | `/cmd_vel` | `/gazebo/cmd_vel`, zero on command receipt timeout |
 
-Exactly one controller is launched. The C++ default requests 100 Hz; Python requests 50 Hz; the EKF requests 50 Hz and telemetry 20 Hz. Measured execution rates do not establish hard real-time guarantees.
+Exactly one controller is launched. The C++ default requests 100 Hz. The Gazebo launch overrides this to 25 Hz. Python and the EKF request 50 Hz, and telemetry requests 20 Hz. Measured execution rates do not establish hard real-time guarantees.
 
 The six-state estimator tracks `[x, y, yaw, v, omega, gyro_bias]`. Wheel yaw rate observes `omega`, and the gyro observes `omega + gyro_bias`. A conservative consider-style measurement update learns rates and bias while pose propagates kinematically. It does not use absolute pose, IMU orientation, or ground truth. Bias estimation depends on an unbiased, correctly scaled wheel yaw rate without slip. See [filter assumptions and equations](docs/GYRO_BIAS.md).
 
@@ -98,7 +98,11 @@ python3 scripts/long_localization_check.py --duration 240 --seed 42 --output /tm
 
 ## Gazebo and remaining work
 
-The optional Gazebo launch is `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=false rviz:=false`. It uses simulated time, DiffDrive/IMU plugins, a ROS bridge, the C++ controller, and a command gate. A [saved host run](docs/release/host-gazebo-20261020T192814Z/gazebo.json) reports 0.8024 m tracking RMSE over 20.027 simulated seconds, with controller-stall stopping and recovery. This short run is limited evidence: Gazebo tracking remains substantially imperfect, and there is no full Gazebo fault matrix, long-duration validation, or hardware validation. The physical sensor axes, offsets, contacts, and failure behavior still require review.
+Run the graphical simulation with `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=true rviz:=true`. The gray curve is the reference, teal is Gazebo ground truth and orange is the wheel/IMU estimate. The controller consumes only the estimate. The reference path is a complete curve with a shared publication stamp. Use the controller's elapsed time for timed tracking comparisons.
+
+The Gazebo model places its 8 kg chassis mass 75 mm behind the drive axle and bounds linear acceleration and braking at 2.5 m/s² to limit pitch. The configured gyro has zero bias and 0.01 rad/s white noise. This launch fixes bias to zero and uses variance 0.0001 so contact-induced wheel yaw error cannot become a learned gyro offset. The numerical model keeps its original bias estimation. The 25 Hz wall timer reduces repeated clock samples under rendering load. A frozen clock still produces stop commands and the independent 0.2 s command watchdog remains active. Slow simulation or lost sensor data can still interrupt motion.
+
+The optional Gazebo launch is `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=false rviz:=false`. It uses simulated time, DiffDrive/IMU plugins, a ROS bridge, the C++ controller, and a command gate. A [historical run before the Gazebo model changes](docs/release/host-gazebo-20261020T192814Z/gazebo.json) reports 0.8024 m tracking RMSE over 20.027 simulated seconds, with controller-stall stopping and recovery. This short run is limited evidence: Gazebo tracking remains substantially imperfect, and there is no full Gazebo fault matrix, long-duration validation, or hardware validation. The physical sensor axes, offsets, contacts, and failure behavior still require review.
 
 LiDAR integration, SLAM Toolbox, and Nav2 are **planned, not implemented**. Other planned work includes external pose correction, wheel-slip handling, improved Gazebo tracking, hardware sensor calibration and testing, and broader runtime stress tests. Velocity-only sensing cannot recover absolute pose after slip or outages. No obstacle avoidance, hardware safety certification, or hard real-time guarantee is claimed.
 
