@@ -4,6 +4,12 @@ I use this project to study trajectory tracking and wheel/IMU sensor fusion for 
 
 The controller uses a **Lyapunov-style nonlinear tracking law with integral action**, command saturation, and a linear acceleration limit. There is no NMPC optimizer or online gain adaptation. The historical ROS package and Python module name remains `ros2_amr_nmpc_telemetry` for compatibility; the repository name describes the implemented capabilities.
 
+## Start here: recorded simulation and evidence
+
+- [Watch the uncut 97-second December Gazebo + RViz simulation](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/releases/tag/demo-gazebo-tracking-2026-12). Tracking and estimation RMSE for the recording and matched Gazebo runs are provisional pending timestamp-pairing revalidation. No physical robot was used.
+- [Read the 120-trial numerical controller comparison](docs/experiments_bias_v3/REPORT.md) and [gyro-bias report](docs/GYRO_BIAS_RESULTS.md). The published evidence includes 3,000 stateful C++/Python controller comparisons and explicitly reports adverse slip results.
+- [Review the combined December candidate](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/pull/3) for the 560-trial twin study and Gazebo changes. This candidate is unmerged; its results are not represented as features of `main`.
+
 ## Implemented system
 
 | Node | Inputs | Outputs / role |
@@ -100,11 +106,11 @@ The Dockerfile and GitHub Actions workflow describe intended Jazzy builds and ch
 
 ## Robotics & Embodied AI Graduate Portfolio Series
 
-This repository is Part 1 of the 5-project robotics and physical AI graduate portfolio by **[Youseef Abdel Tawwab](https://github.com/youseefahmed794)**:
+This repository is part of the robotics and physical AI graduate portfolio by **[Youseef Abdel Tawwab](https://github.com/youseefahmed794)**:
 1. **[ros2-amr-tracking-fusion-telemetry](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry)**: Nonlinear tracking control, 6-state EKF sensor fusion, and live WebSocket telemetry digital twin.
 2. **[ros2-amr-slam-navigation](https://github.com/youseefahmed794/ros2-amr-slam-navigation)**: 2D LiDAR graph SLAM, Nav2 autonomous navigation, AMCL probabilistic localization, and dynamic obstacle avoidance in Gazebo Harmonic.
 3. **[ros2-manipulation-grasping](https://github.com/youseefahmed794/ros2-manipulation-grasping)**: 6-DOF robotic manipulator, C++17 DLS inverse kinematics, quintic polynomial trajectories, 3D point cloud perception, and antipodal grasp planning.
-4. **[sim2real-robot-rl](https://github.com/youseefahmed794/sim2real-robot-rl)**: Sim-to-Real reinforcement learning (PPO) for dynamic quadruped locomotion across rough terrain with comprehensive domain randomization.
+4. **[sim2real-robot-rl](https://github.com/youseefahmed794/sim2real-robot-rl)**: Classical quadruped gait simulation and exploratory PPO experiments in MuJoCo; learned forward walking and physical transfer remain unvalidated.
 
 ## License and credits
 
