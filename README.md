@@ -22,9 +22,9 @@ The controller uses a **Lyapunov-style nonlinear tracking law with integral acti
 | `visualization_node` | ground truth, filtered odometry | `/simulation/true_path`, `/simulation/estimated_path`, `/simulation/reference_path`, display TF |
 | `command_watchdog_node` (Gazebo only) | `/cmd_vel` | `/gazebo/cmd_vel`, zero on command receipt timeout |
 
-Exactly one controller is launched. The C++ default requests 100 Hz; Python requests 50 Hz; the EKF requests 50 Hz and telemetry 20 Hz. Measured execution rates do not establish hard real-time guarantees.
+Exactly one controller is launched. The C++ default requests 100 Hz. The Gazebo launch overrides this to 25 Hz. Python and the EKF request 50 Hz, and telemetry requests 20 Hz. Measured execution rates do not establish hard real-time guarantees.
 
-The six-state estimator tracks `[x, y, yaw, v, omega, gyro_bias]`. Wheel yaw rate observes `omega`, and the gyro observes `omega + gyro_bias`. A conservative consider-style measurement update learns rates and bias while pose propagates kinematically. It does not use absolute pose, IMU orientation, or ground truth. Bias estimation depends on an unbiased, correctly scaled wheel yaw rate without slip. See [filter assumptions and equations](docs/GYRO_BIAS.md).
+The six-state wheel–IMU velocity/gyro-bias EKF with a conservative consider-pose update tracks `[x, y, yaw, v, omega, gyro_bias]`. Wheel yaw rate observes `omega`, and the gyro observes `omega + gyro_bias`. The consider-style measurement update learns rates and bias while pose propagates kinematically. It does not use absolute pose, IMU orientation, or ground truth. Bias estimation depends on an unbiased, correctly scaled wheel yaw rate without slip. See [filter assumptions and equations](docs/GYRO_BIAS.md).
 
 Filtered odometry uses `odom` and child `base_link`. Simulation paths use `odom`. The visualization node broadcasts ground-truth `odom → base_footprint` for display, and robot-state publishing supplies `base_footprint → base_link` and wheel/caster transforms. This display TF is not estimated localization. The closed-loop-only launch supplies no TF broadcaster or plant. There is no `map` frame or map localization.
 
@@ -96,13 +96,59 @@ python3 scripts/standalone_benchmark_colab.py --seed 42 --output-dir /tmp/amr-be
 python3 scripts/long_localization_check.py --duration 240 --seed 42 --output /tmp/amr-long-new.json
 ```
 
+## Offline slip-aware twin audit and multi-trajectory generalization study
+
+The ROS-independent `AMRDigitalTwin` rejects duplicate/out-of-order timestamps,
+and its replay aligns truth, EKF pose, and reference to sensor acquisition time.
+It remains an offline simulation mirror; it does not control the robot or replace
+live localization. The [audit and reproduction guide](docs/TWIN_AUDIT.md) includes
+40 full-twin and 40 paired ablation trials, and `scripts/reproduce_twin_audit.py`
+verifies those frozen archived results within `1e-12`.
+
+Building on that audit without modifying any of the eight archive-locked files,
+the **[560-trial Digital Twin observability and mismatch study](docs/DIGITAL_TWIN_EXPERIMENT.md)**
+evaluates four paired estimators (`VelocityEKF`, `NoTractionTwin`, `AMRDigitalTwin`,
+and rotational-SNR-weighted `ExcitationGatedTwin`) across four trajectory curvature
+regimes (`figure_eight`, `constant_circle`, `warehouse_stadium`, `straight_line`),
+seven slip/sensor-fault mechanisms (`nominal`, `slip_matched`, `slip_half_linear`,
+`slip_linear_only`, `slip_yaw_only`, `4 s` `sensor_imu_dropout`, and `+0.035 rad/s`
+`sensor_gyro_bias_step`), and 20 independent seeds (`2001..2020`, `2,240` scored
+trajectories with `10,000`-resample paired bootstrap 95% CIs):
+
+![Multi-Trajectory Digital Twin Comparison](docs/experiments_twin_generalization/comparison.png)
+
+- `ExcitationGatedTwin` reduces `AMRDigitalTwin`'s `slip_yaw_only` excess error by
+  **65.1%–79.2%** across all turning trajectories, prevents straight-aisle `s_min`
+  collapse under a sudden gyro bias step (`2.6135 -> 1.1778 m`), and maintains
+  **`0.0504–0.1804 m` RMSE** across a `4 s` IMU dropout via wheel-yaw fallback,
+  while confirming theoretical unobservability under pure longitudinal (`slip_linear_only`)
+  and zero-turn (`straight_line`) slip.
+- Reproduce via `scripts/run_twin_experiment.py`; all unit and `CTest` checks are
+  documented in [docs/VERIFICATION.md](docs/VERIFICATION.md).
+
+
+### Candidate and related-project evidence notes
+
+These notes describe the candidate evidence and related repositories; each simulation result has the scope documented in its own project.
+
+- **[ros2-amr-tracking-fusion-telemetry](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry)**: Lyapunov-style nonlinear tracking control, six-state wheel–IMU velocity/gyro-bias EKF with conservative consider-pose update, 560-trial digital twin slip-observability study, and WebSocket telemetry.
+- **[ros2-amr-slam-navigation](https://github.com/youseefahmed794/ros2-amr-slam-navigation)**: 2D LiDAR mapping with SLAM Toolbox, AMCL localization, and Nav2 warehouse navigation validated in Gazebo Harmonic simulation.
+- **[ros2-manipulation-grasping](https://github.com/youseefahmed794/ros2-manipulation-grasping)**: 6-DOF robotic manipulator with C++17 DLS inverse kinematics, quintic trajectories, 3D point-cloud perception, antipodal grasp planning, and Gazebo pick-and-place.
+- **[sim2real-robot-rl](https://github.com/youseefahmed794/sim2real-robot-rl)**: MuJoCo 3.17 quadruped locomotion study comparing an onboard-gyro tracking trot baseline against PyTorch PPO under held-out friction, payload, push, and latency suites.
+
 ## Gazebo and remaining work
 
-The optional Gazebo launch is `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=false rviz:=false`. It uses simulated time, DiffDrive/IMU plugins, a ROS bridge, the C++ controller, and a command gate. A [saved host run](docs/release/host-gazebo-20261020T192814Z/gazebo.json) reports 0.8024 m tracking RMSE over 20.027 simulated seconds, with controller-stall stopping and recovery. This short run is limited evidence: Gazebo tracking remains substantially imperfect, and there is no full Gazebo fault matrix, long-duration validation, or hardware validation. The physical sensor axes, offsets, contacts, and failure behavior still require review.
+Run the graphical simulation with `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=true rviz:=true`. The gray curve is the reference, teal is Gazebo ground truth and orange is the wheel/IMU estimate. The controller consumes only the estimate. The reference path is a complete curve with a shared publication stamp. Use the controller's elapsed time for timed tracking comparisons.
 
-LiDAR integration, SLAM Toolbox, and Nav2 are **planned, not implemented**. Other planned work includes external pose correction, wheel-slip handling, improved Gazebo tracking, hardware sensor calibration and testing, and broader runtime stress tests. Velocity-only sensing cannot recover absolute pose after slip or outages. No obstacle avoidance, hardware safety certification, or hard real-time guarantee is claimed.
+The Gazebo model places its 8 kg chassis mass 75 mm behind the drive axle and bounds linear acceleration and braking at 2.5 m/s² to limit pitch. The configured gyro has zero bias and 0.01 rad/s white noise. This launch fixes bias to zero and uses variance 0.0001 so contact-induced wheel yaw error cannot become a learned gyro offset. The numerical model keeps its original bias estimation. The 25 Hz wall timer reduces repeated clock samples under rendering load. A frozen clock still produces stop commands and the independent 0.2 s command watchdog remains active. Slow simulation or lost sensor data can still interrupt motion.
 
-The Dockerfile and GitHub Actions workflow describe intended Jazzy builds and checks. Their presence does not establish a successful image build, container run, clean-system install, or remote workflow execution. See the preparation record for what was actually executed. No GitHub repository or push was performed during local preparation.
+The [uncut December ROS 2 Jazzy / Gazebo Harmonic + RViz simulation](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/releases/tag/demo-gazebo-tracking-2026-12) documents a recorded run. Earlier matched-run and demo RMSE figures remain in the original artifacts, but the tracking and estimation measurements are provisional pending timestamp-pairing revalidation. Do not use those numbers as a verified tracking-accuracy claim. No hardware validation is established.
+
+The optional headless Gazebo launch is `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=false rviz:=false`. It uses simulated time, DiffDrive/IMU plugins, a ROS bridge, the C++ controller, and a command gate. A [historical run before the Gazebo model changes](docs/release/host-gazebo-20261020T192814Z/gazebo.json) reports 0.8024 m tracking RMSE over 20.027 simulated seconds, with controller-stall stopping and recovery. There is still no full Gazebo fault matrix, long-duration Gazebo validation, or hardware validation. The physical sensor axes, offsets, contacts, and failure behavior still require review.
+
+LiDAR integration, SLAM Toolbox, and Nav2 are **planned, not implemented**. Other planned work includes external pose correction, wheel-slip handling, broader Gazebo fault testing, hardware sensor calibration and testing, and real-time validation. Velocity-only sensing cannot recover absolute pose after slip or outages. No obstacle avoidance, hardware safety certification, or hard real-time guarantee is claimed.
+
+The Dockerfile describes the intended Jazzy environment; automated ROS 2 Jazzy builds and CTest checks run via GitHub Actions on pull requests (see `.github/workflows/ci.yml`). See the preparation record and [verification guide](docs/VERIFICATION.md) for what was executed locally.
 
 ## Robotics & Embodied AI Graduate Portfolio Series
 
