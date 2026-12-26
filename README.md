@@ -120,6 +120,16 @@ trajectories with `10,000`-resample paired bootstrap 95% CIs):
 - Reproduce via `scripts/run_twin_experiment.py`; all unit and `CTest` checks are
   documented in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
+
+### Candidate and related-project evidence notes
+
+These notes describe the candidate evidence and related repositories; each simulation result has the scope documented in its own project.
+
+- **[ros2-amr-tracking-fusion-telemetry](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry)**: Lyapunov-style nonlinear tracking control, six-state wheel–IMU velocity/gyro-bias EKF with conservative consider-pose update, 560-trial digital twin slip-observability study, and WebSocket telemetry.
+- **[ros2-amr-slam-navigation](https://github.com/youseefahmed794/ros2-amr-slam-navigation)**: 2D LiDAR mapping with SLAM Toolbox, AMCL localization, and Nav2 warehouse navigation validated in Gazebo Harmonic simulation.
+- **[ros2-manipulation-grasping](https://github.com/youseefahmed794/ros2-manipulation-grasping)**: 6-DOF robotic manipulator with C++17 DLS inverse kinematics, quintic trajectories, 3D point-cloud perception, antipodal grasp planning, and Gazebo pick-and-place.
+- **[sim2real-robot-rl](https://github.com/youseefahmed794/sim2real-robot-rl)**: MuJoCo 3.17 quadruped locomotion study comparing an onboard-gyro tracking trot baseline against PyTorch PPO under held-out friction, payload, push, and latency suites.
+
 ## Gazebo and remaining work
 
 Run the graphical simulation with `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=true rviz:=true`. The gray curve is the reference, teal is Gazebo ground truth and orange is the wheel/IMU estimate. The controller consumes only the estimate. The reference path is a complete curve with a shared publication stamp. Use the controller's elapsed time for timed tracking comparisons.
@@ -136,12 +146,11 @@ The Dockerfile describes the intended Jazzy environment; automated ROS 2 Jazzy b
 
 ## Robotics & Embodied AI Graduate Portfolio Series
 
-This repository is part of the robotics and embodied AI portfolio by **[Youseef Abdel Tawwab](https://github.com/youseefahmed794)**:
-1. **[ros2-amr-tracking-fusion-telemetry](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry)**: Lyapunov-style nonlinear tracking control, six-state wheel–IMU velocity/gyro-bias EKF with conservative consider-pose update, 560-trial digital twin slip-observability study, and WebSocket telemetry.
-2. **[ros2-amr-slam-navigation](https://github.com/youseefahmed794/ros2-amr-slam-navigation)**: 2D LiDAR mapping with SLAM Toolbox, AMCL localization, and Nav2 warehouse navigation validated in Gazebo Harmonic simulation.
-3. **[ros2-manipulation-grasping](https://github.com/youseefahmed794/ros2-manipulation-grasping)**: 6-DOF robotic manipulator with C++17 DLS inverse kinematics, quintic trajectories, 3D point-cloud perception, antipodal grasp planning, and Gazebo pick-and-place.
-4. **[sim2real-robot-rl](https://github.com/youseefahmed794/sim2real-robot-rl)**: MuJoCo 3.17 quadruped locomotion study comparing an onboard-gyro tracking trot baseline against PyTorch PPO under held-out friction, payload, push, and latency suites.
-
+This repository is part of the robotics and physical AI graduate portfolio by **[Youseef Abdel Tawwab](https://github.com/youseefahmed794)**:
+1. **[ros2-amr-tracking-fusion-telemetry](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry)**: Nonlinear tracking control, 6-state EKF sensor fusion, and live WebSocket telemetry digital twin.
+2. **[ros2-amr-slam-navigation](https://github.com/youseefahmed794/ros2-amr-slam-navigation)**: 2D LiDAR graph SLAM, Nav2 autonomous navigation, AMCL probabilistic localization, and dynamic obstacle avoidance in Gazebo Harmonic.
+3. **[ros2-manipulation-grasping](https://github.com/youseefahmed794/ros2-manipulation-grasping)**: 6-DOF robotic manipulator, C++17 DLS inverse kinematics, quintic polynomial trajectories, 3D point cloud perception, and antipodal grasp planning.
+4. **[sim2real-robot-rl](https://github.com/youseefahmed794/sim2real-robot-rl)**: Classical quadruped gait simulation and exploratory PPO experiments in MuJoCo; learned forward walking and physical transfer remain unvalidated.
 
 ## License and credits
 
