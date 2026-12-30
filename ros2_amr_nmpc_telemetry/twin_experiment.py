@@ -432,6 +432,9 @@ def run_paired_trial(
     filtered_stamp = -math.inf
 
     truth_xy = []
+    # Optional offline streams for sensor replay. Never pass truth to the controller.
+    wheel_forward, body_forward, signed_progress = [], [], []
+    progress_m = 0.0
     ekf_xy = []
     no_tr_xy = []
     full_xy = []
@@ -452,6 +455,10 @@ def run_paired_trial(
             ekf_now = (0.0, 0.0) if k == 0 else (float(ekf.x[0, 0]), float(ekf.x[1, 0]))
 
             wheel, imu_raw = plant.sensors()
+            if return_traces:
+                wheel_forward.append(float(wheel[0]))
+                body_forward.append(float(plant.velocity[0]))
+                signed_progress.append(progress_m)
             imu_obs = float(imu_raw) + (spec.gyro_bias_step_rad_s if bias_step_active else 0.0)
             if spec.imu_dropout and in_fault:
                 imu_obs = math.nan
@@ -495,6 +502,8 @@ def run_paired_trial(
         v_scale = spec.v_traction if in_fault else 1.0
         w_scale = spec.w_traction if in_fault else 1.0
         _step_plant_asymmetric(plant, t, dt, v_scale, w_scale)
+        if return_traces:
+            progress_m += float(plant.velocity[0]) * dt
 
     truth_arr = np.asarray(truth_xy, dtype=np.float64)
     t_arr = np.asarray(sensor_times, dtype=np.float64)
@@ -535,6 +544,9 @@ def run_paired_trial(
         result["traces"] = {
             "t": t_arr,
             "truth": truth_arr,
+            "wheel_v_m_s": np.asarray(wheel_forward, dtype=np.float64),
+            "body_v_m_s": np.asarray(body_forward, dtype=np.float64),
+            "signed_progress_m": np.asarray(signed_progress, dtype=np.float64),
             "ekf": np.asarray(ekf_xy, dtype=np.float64),
             "no_traction": np.asarray(no_tr_xy, dtype=np.float64),
             "full_twin": np.asarray(full_xy, dtype=np.float64),

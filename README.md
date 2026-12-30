@@ -121,6 +121,15 @@ trajectories with `10,000`-resample paired bootstrap 95% CIs):
   documented in [docs/VERIFICATION.md](docs/VERIFICATION.md).
 
 
+### Can a delayed forward-speed measurement help?
+
+[Reproduce the offline forward-speed study](docs/FORWARD_CUE_STUDY.md) on 80 simulated
+figure-eight traces. Under coupled slip and 200 ms delay, aligning a synthetic speed
+measurement by acquisition time reduced mean signed-progress RMSE from 0.8564 m
+(wheels only) to 0.0275 m with complete delivery. Losing the measurements throughout
+the slip interval left 0.8568 m. These results measure accumulated forward motion.
+They do not measure planar localization, navigation performance or hardware accuracy.
+
 ### Candidate and related-project evidence notes
 
 These notes describe the candidate evidence and related repositories; each simulation result has the scope documented in its own project.
