@@ -14,6 +14,13 @@ import re
 import signal
 import subprocess
 import time
+import sys
+
+# Evaluate with the helper from this checkout, even if an older overlay is sourced.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ros2_amr_nmpc_telemetry.timestamp_pairing import (
+    NS, check_coverage, controller_reference, odometry_position, score_window,
+)
 
 import rclpy
 from geometry_msgs.msg import Twist
@@ -26,6 +33,8 @@ from tf2_msgs.msg import TFMessage
 
 
 def run(args):
+    if not __debug__:
+        raise RuntimeError('The Gazebo probe requires enabled assertions')
     if args.output.exists() or args.output.with_suffix('.launch.log').exists():
         raise FileExistsError('Choose a fresh evidence path; existing results will be preserved')
     if not os.environ.get('ROS_DOMAIN_ID') or not os.environ.get('GZ_PARTITION'):
@@ -44,7 +53,7 @@ def run(args):
                                        stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
             rclpy.init()
             probe = rclpy.create_node('gazebo_release_probe')
-            data = {key: [] for key in ('truth','wheel','imu','joint','clock','state','cmd','gate','error')}
+            data = {key: [] for key in ('truth','wheel','imu','joint','clock','state','cmd','gate','reference')}
             paths, parents = {}, {}
             def odom(key, msg):
                 data[key].append((time.monotonic(), msg))
@@ -53,16 +62,13 @@ def run(args):
             probe.create_subscription(Imu, '/imu/data', lambda m: odom('imu',m), qos_profile_sensor_data)
             probe.create_subscription(JointState, '/joint_states', lambda m: odom('joint',m), 50)
             probe.create_subscription(Clock, '/clock', lambda m: data['clock'].append(
-                (time.monotonic(),m.clock.sec+m.clock.nanosec*1e-9)), qos_profile_sensor_data)
+                (time.monotonic(),m.clock.sec * NS + m.clock.nanosec)), qos_profile_sensor_data)
             for key, topic in [('cmd','/cmd_vel'),('gate','/gazebo/cmd_vel')]:
                 probe.create_subscription(Twist, topic, lambda m,k=key: odom(k,m), 50)
             def telemetry(msg):
-                value = json.loads(msg.data)
-                if 'x_ref' in value and data['truth']:
-                    received, truth = data['truth'][-1]
-                    if time.monotonic()-received < 0.1:
-                        p = truth.pose.pose.position
-                        data['error'].append(math.hypot(p.x-value['x_ref'],p.y-value['y_ref']))
+                row = controller_reference(json.loads(msg.data))
+                if row is not None:
+                    data['reference'].append(row)
             probe.create_subscription(String, '/controller/telemetry_json', telemetry, 50)
             for name in ('reference','true','estimated'):
                 probe.create_subscription(RosPath, '/simulation/'+name+'_path',
@@ -85,18 +91,35 @@ def run(args):
                 pump(0.1)
             assert all(data[k] for k in required), f'Missing streams: {[k for k in required if not data[k]]}'
             sim_start = data['clock'][-1][1]
-            data['error'].clear()
+            sim_end = sim_start + 20 * NS
             deadline = time.monotonic()+90
-            while data['clock'][-1][1]-sim_start<20 and time.monotonic()<deadline:
+            while data['clock'][-1][1] < sim_end and time.monotonic() < deadline:
                 pump(0.1)
-            assert data['clock'][-1][1]-sim_start>=20, 'Simulated clock did not advance 20 seconds'
+            if data['clock'][-1][1] < sim_end:
+                raise RuntimeError('Simulated clock did not advance 20 seconds')
+            # Drain late messages and obtain the final right-hand truth bracket.
+            # The scoring window stays fixed, regardless of callback order.
+            pump(0.2)
+            clock = [stamp for _, stamp in data['clock']]
+            if any(b < a for a, b in zip(clock, clock[1:])):
+                raise ValueError('Simulated clock moved backwards')
             assert probe.count_publishers('/cmd_vel')==1, 'Unexpected controller publisher count'
-            assert len(data['error'])>100, 'Missing ground-truth/reference tracking measurements'
-            rmse = math.sqrt(sum(e*e for e in data['error'])/len(data['error']))
-            assert math.isfinite(rmse) and rmse<args.max_rmse, f'Tracking RMSE {rmse} exceeds criterion'
-            for key in ('truth','wheel','state'):
-                assert all(m.header.frame_id=='odom' and m.child_frame_id=='base_link'
-                           for _,m in data[key]), f'Unexpected {key} frames'
+            for key in ('truth', 'wheel', 'state'):
+                if any(m.header.frame_id != 'odom' or m.child_frame_id != 'base_link'
+                       for _, m in data[key]):
+                    raise ValueError(f'Unexpected {key} frames')
+            trace = {
+                'start_ns': sim_start, 'end_ns': sim_end,
+                'truth': [odometry_position(m) for _, m in data['truth']],
+                'reference': list(data['reference']),
+                'state': [odometry_position(m) for _, m in data['state']],
+            }
+            scores = score_window(**trace)
+            result.update(pairing=scores, pairing_input=trace, simulated_seconds=20.0)
+            check_coverage(scores, sim_start, sim_end)
+            rmse = scores['tracking']['rmse_m']
+            if not math.isfinite(rmse) or rmse >= args.max_rmse:
+                raise ValueError(f'Tracking RMSE {rmse} exceeds criterion')
             assert paths == {k:'odom' for k in ('reference','true','estimated')}, paths
             expected = {'base_footprint':'odom','base_link':'base_footprint',
                         'left_wheel':'base_link','right_wheel':'base_link','caster':'base_link'}
@@ -105,8 +128,8 @@ def run(args):
             assert len({tuple(m.position) for _,m in data['joint']})>10, 'No wheel motion'
             positions = [m.pose.pose.position for _,m in data['truth']]
             assert max(math.hypot(p.x-positions[0].x,p.y-positions[0].y) for p in positions)>0.3, 'No base motion'
-            result.update(tracking_rmse_m=rmse, tracking_samples=len(data['error']),
-                          simulated_seconds=data['clock'][-1][1]-sim_start,
+            result.update(tracking_rmse_m=rmse, tracking_samples=scores['tracking']['paired'],
+                          estimation_rmse_m=scores['estimation']['rmse_m'],
                           samples={k:len(data[k]) for k in required}, tf_parents=parents, path_frames=paths,
                           imu_frames=sorted({m.header.frame_id for _,m in data['imu']}))
             # Locate only the controller created by this specific launch.
@@ -156,7 +179,7 @@ def run(args):
                         os.killpg(process.pid, signal.SIGKILL)
                         process.wait()
             args.output.write_text(json.dumps(result, indent=2)+'\n')
-    print(json.dumps(result), flush=True)
+    print(json.dumps({k: v for k, v in result.items() if k != 'pairing_input'}), flush=True)
 
 
 if __name__ == '__main__':

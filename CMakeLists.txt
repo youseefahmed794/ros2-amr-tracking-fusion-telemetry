@@ -35,6 +35,8 @@ install(FILES LICENSE THIRD_PARTY_NOTICES.md README.md DESTINATION share/${PROJE
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
+  ament_add_pytest_test(timestamp_pairing test/test_timestamp_pairing.py
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR})
   ament_add_pytest_test(python_core test/test_core.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
     ENV OPENBLAS_NUM_THREADS=1)

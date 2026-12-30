@@ -132,7 +132,7 @@ These notes describe the candidate evidence and related repositories; each simul
 
 ## Gazebo and remaining work
 
-Run the graphical simulation with `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=true rviz:=true`. The gray curve is the reference, teal is Gazebo ground truth and orange is the wheel/IMU estimate. The controller consumes only the estimate. The reference path is a complete curve with a shared publication stamp. Use the controller's elapsed time for timed tracking comparisons.
+Run the graphical simulation with `ros2 launch ros2_amr_nmpc_telemetry amr_gazebo.launch.py gui:=true rviz:=true`. The gray curve is the reference, teal is Gazebo ground truth and orange is the wheel/IMU estimate. The controller consumes only the estimate. The reference path is a complete curve with a shared publication stamp. The controller evaluates the reference using elapsed time. For new tracking scores, pair the published reference with ground truth at the controller's absolute ROS stamp. See the [timestamp pairing method and offline test](docs/TIMESTAMP_PAIRING.md).
 
 The Gazebo model places its 8 kg chassis mass 75 mm behind the drive axle and bounds linear acceleration and braking at 2.5 m/s² to limit pitch. The configured gyro has zero bias and 0.01 rad/s white noise. This launch fixes bias to zero and uses variance 0.0001 so contact-induced wheel yaw error cannot become a learned gyro offset. The numerical model keeps its original bias estimation. The 25 Hz wall timer reduces repeated clock samples under rendering load. A frozen clock still produces stop commands and the independent 0.2 s command watchdog remains active. Slow simulation or lost sensor data can still interrupt motion.
 
