@@ -9,6 +9,11 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 
+# The Gazebo gyro has white noise (0.01 rad/s standard deviation) and no
+# constant bias. Contact-induced wheel yaw error must not calibrate this IMU.
+GAZEBO_EKF = {'estimate_gyro_bias': False, 'meas_noise_imu': 0.01 ** 2}
+
+
 def launch_nodes(context):
     share = Path(get_package_share_directory('ros2_amr_nmpc_telemetry'))
     try:
@@ -29,8 +34,12 @@ def launch_nodes(context):
         Node(package='ros2_amr_nmpc_telemetry', executable='command_watchdog_node'),
         Node(package='ros_gz_bridge', executable='parameter_bridge',
              parameters=[{'config_file': str(share/'config/gazebo_bridge.yaml')}]),
-        Node(package='ros2_amr_nmpc_telemetry', executable='ekf_localization_node', parameters=[sim]),
-        Node(package='ros2_amr_nmpc_telemetry', executable='adaptive_controller_cpp_node', parameters=[sim]),
+        Node(package='ros2_amr_nmpc_telemetry', executable='ekf_localization_node',
+             parameters=[sim, GAZEBO_EKF]),
+        # A 40 ms wall period gives the simulated clock time to advance under
+        # rendering load. The controller still stops on a frozen clock.
+        Node(package='ros2_amr_nmpc_telemetry', executable='adaptive_controller_cpp_node',
+             parameters=[sim, {'control_rate_hz': 25.0}]),
         Node(package='ros2_amr_nmpc_telemetry', executable='telemetry_bridge_node', parameters=[sim]),
         Node(package='ros2_amr_nmpc_telemetry', executable='visualization_node', parameters=[sim]),
         Node(package='rviz2', executable='rviz2', parameters=[sim],
