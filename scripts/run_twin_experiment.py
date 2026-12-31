@@ -14,6 +14,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -164,17 +165,23 @@ def write_study_markdown(md_path: Path, payload: Dict[str, object], fig_rel_link
     meta = payload["metadata"]
     hyps = payload["hypothesis_verdicts"]
     cells = payload["cell_summaries"]
+    full_reference = (
+        meta["seeds"] == list(range(2001, 2021))
+        and meta["duration_s"] == 30.0
+    )
 
     lines = [
         "# Defined Digital Twin Experiment: Trajectory Excitation, Slip Coupling Mismatch, and Sensor Fault Boundaries",
         "",
         "> [!IMPORTANT]",
-        "> **Simulation Scope & Frozen Archive Integrity**: All `560` paired closed-loop runs (`2,240` estimator evaluations)",
+        f"> **Simulation Scope & Frozen Archive Integrity**: This run contains `{meta['trial_count']:,}` paired trials (`{meta['estimator_evaluations']:,}` estimator evaluations).",
+        f"> Duration: `{meta['duration_s']:g} s`; seeds (`{len(meta['seeds'])}`): `{', '.join(map(str, meta['seeds']))}`.",
+        "> Reference study configuration." if full_reference else "> **Non-reference configuration:** these results are not the archived 560-trial study.",
         "> are deterministic offline/simulated trials using the unchanged `DifferentialDrivePlant` (`dt = 0.01 s`, `50 Hz` wheel + raw-gyro streams).",
         "> **No physical robot hardware was used.** All 8 source files locked by `scripts/reproduce_twin_audit.py --verify-archive`",
         "> retain their exact archived SHA-256 hashes.",
         "",
-        "## 1. Research Question & Pre-Declared Hypotheses",
+        "## 1. Research Question & Hypothesis Checks",
         "",
         "**Research Question**: *Across distinct trajectory curvature regimes (figure-eight, constant-curvature circle, warehouse corridor-turn, and straight cruise) and heterogeneous slip/sensor-fault mechanisms (`matched`, `half-linear`, `linear-only`, `yaw-only` traction losses, `4 s` IMU dropout, and `+0.035 rad/s` gyro bias step), when does an offline wheel/IMU digital twin lower planar localization RMSE relative to a 6-state consider-EKF (`B1`) and an uncompensated gyro-heading mirror (`B2`), and can rotational-SNR shrinkage gating (`M2: ExcitationGatedTwin`) bound worst-case `yaw-only` degradation while preserving coupled-slip gains?*",
         "",
@@ -184,17 +191,20 @@ def write_study_markdown(md_path: Path, payload: Dict[str, object], fig_rel_link
         "- **M1 — `AMRDigitalTwin` (`FullTwin`)**: Frozen audited twin scaling linear speed by raw yaw-inferred traction (`v = s_yaw * wheel_v`) during yaw-residual alarms (`threshold = 0.030 rad/s`).",
         "- **M2 — `ExcitationGatedTwin`**: Weights yaw-inferred traction correction by normalized rotational power $w_\\omega = \\frac{P_\\omega}{P_\\omega + \\omega_{\\text{ref}}^2}$ ($\\omega_{\\text{ref}} = 0.25\\,\\text{rad/s}$) and conservative coupling shrinkage $\\kappa = 0.55$: $s_{v,\\text{eff}} = 1 - \\kappa w_\\omega (1 - \\hat{s}_\\omega)$, plus wheel-odometry yaw fallback (`w = wheel_w`) when `gyro_w` packets drop (`NaN`).",
         "",
-        "### Hypothesis Verdicts (`20` Seeds `2001..2020`, `10,000`-Resample Paired Bootstrap 95% CIs)",
-        f"- **H1 (Rotational Observability Boundary) — `{'CONFIRMED' if hyps['H1_rotational_observability_boundary']['confirmed'] else 'NOT CONFIRMED'}`**: Under `slip_matched`, `FullTwin` lowers RMSE vs `NoTractionTwin` on `constant_circle` (`{hyps['H1_rotational_observability_boundary']['constant_circle_matched_delta_m']:+.4f} m`) and `figure_eight` (`{hyps['H1_rotational_observability_boundary']['figure_eight_matched_delta_m']:+.4f} m`), whereas `straight_line` (`{hyps['H1_rotational_observability_boundary']['straight_line_matched_delta_m']:+.4f} m`) and `slip_linear_only` (max delta `{hyps['H1_rotational_observability_boundary']['max_abs_linear_only_delta_m']:.6f} m`) confirm theoretical unobservability when $\\omega \\approx 0$ or $s_\\omega = 1$.",
-        f"- **H2 (Asymmetric `yaw-only` Harm & Shrinkage Mitigation) — `{'CONFIRMED' if hyps['H2_asymmetric_yaw_only_shrinkage_mitigation']['confirmed'] else 'NOT CONFIRMED'}`**: On turning trajectories under `slip_yaw_only` ($s_v = 1.0, s_\\omega = 0.65$), `ExcitationGatedTwin` reduces `FullTwin`'s excess localization error over `NoTractionTwin` by `{hyps['H2_asymmetric_yaw_only_shrinkage_mitigation']['yaw_only_excess_error_reduction_fraction']}` while still significantly outperforming `NoTractionTwin` and `VelocityEKF` on `slip_matched` (`{hyps['H2_asymmetric_yaw_only_shrinkage_mitigation']['matched_slip_gated_minus_no_traction_m']}`) and `slip_half_linear`.",
-        f"- **H3 (Gyro-Bias Step Confounding Limit) — `{'CONFIRMED' if hyps['H3_gyro_bias_step_unidentifiability_limit']['confirmed'] else 'NOT CONFIRMED'}`**: A mid-run `+0.035 rad/s` gyro bias step with zero physical wheel slip triggers false slip alarms across all trajectories (`in-window alarm fraction = {hyps['H3_gyro_bias_step_unidentifiability_limit']['false_alarm_fraction_in_window_by_trajectory']}`), demonstrating algebraically that wheel encoders + a single gyro cannot separate sudden IMU bias steps from yaw slip without an external reference.",
-        f"- **H4 (IMU-Dropout Wheel-Yaw Fallback) — `{'CONFIRMED' if hyps['H4_imu_dropout_wheel_fallback_resilience']['confirmed'] else 'NOT CONFIRMED'}`**: Across `[12, 16) s` IMU packet loss on a moving robot, `ExcitationGatedTwin` lowers localization RMSE vs `FullTwin` by `{hyps['H4_imu_dropout_wheel_fallback_resilience']['gated_minus_full_rmse_m_on_turning_trajectories']}` m by propagating wheel yaw rate instead of freezing pose updates.",
+        f"### Hypothesis Checks (`{len(meta['seeds'])}` Seeds, `10,000`-Resample Paired Bootstrap 95% CIs)",
+        "",
+        "These verdicts state whether the coded criteria were met by this run. They do not establish physical validity or generalization. Small-seed runs are smoke checks, not independent statistical confirmation.",
+        "",
+        f"- **H1 (Rotational Observability Boundary) — `{'MET' if hyps['H1_rotational_observability_boundary']['confirmed'] else 'NOT MET'}`**: Full-minus-no-traction mean RMSE difference in matched slip: circle `{hyps['H1_rotational_observability_boundary']['constant_circle_matched_delta_m']:+.4f} m`, figure-eight `{hyps['H1_rotational_observability_boundary']['figure_eight_matched_delta_m']:+.4f} m`, straight `{hyps['H1_rotational_observability_boundary']['straight_line_matched_delta_m']:+.4f} m`; maximum absolute linear-only difference `{hyps['H1_rotational_observability_boundary']['max_abs_linear_only_delta_m']:.6f} m`.",
+        f"- **H2 (Yaw-Only Harm & Shrinkage Mitigation) — `{'MET' if hyps['H2_asymmetric_yaw_only_shrinkage_mitigation']['confirmed'] else 'NOT MET'}`**: Yaw-only excess-error reduction fractions: `{hyps['H2_asymmetric_yaw_only_shrinkage_mitigation']['yaw_only_excess_error_reduction_fraction']}`; matched-slip gated-minus-no-traction mean RMSE differences: `{hyps['H2_asymmetric_yaw_only_shrinkage_mitigation']['matched_slip_gated_minus_no_traction_m']}` m.",
+        f"- **H3 (Gyro-Bias Step Confounding Limit) — `{'MET' if hyps['H3_gyro_bias_step_unidentifiability_limit']['confirmed'] else 'NOT MET'}`**: False-alarm fractions in the bias-step window: `{hyps['H3_gyro_bias_step_unidentifiability_limit']['false_alarm_fraction_in_window_by_trajectory']}`.",
+        f"- **H4 (IMU-Dropout Wheel-Yaw Fallback) — `{'MET' if hyps['H4_imu_dropout_wheel_fallback_resilience']['confirmed'] else 'NOT MET'}`**: Gated-minus-full mean RMSE differences on turning trajectories: `{hyps['H4_imu_dropout_wheel_fallback_resilience']['gated_minus_full_rmse_m_on_turning_trajectories']}` m.",
         "",
         f"![Multi-Trajectory Digital Twin Comparison]({fig_rel_link})",
         "",
         "---",
         "",
-        f"## 2. Complete Paired Results Table (`{meta['trial_count']}` Runs = `4` Trajectories × `7` Regimes × `{len(meta['seeds'])}` Seeds)",
+        f"## 2. Complete Paired Results Table (`{meta['trial_count']}` Runs = `{len(meta['trajectories'])}` Trajectories × `{len(meta['regimes'])}` Regimes × `{len(meta['seeds'])}` Seeds)",
         "",
         "| Trajectory | Regime | Mean \\|ω_w\\| [rad/s] | B1: EKF RMSE [m] | B2: No-Traction [m] | M1: FullTwin [m] | M2: GatedTwin [m] | M2 − B2 Paired 95% CI [m] | M2 − M1 Paired 95% CI [m] | Alarm Frac (Win) |",
         "|---|---|---:|---:|---:|---:|---:|:---:|:---:|---:|",
@@ -222,10 +232,11 @@ def write_study_markdown(md_path: Path, payload: Dict[str, object], fig_rel_link
         "# 1. Run unit & archive-equivalence tests (including 1e-12 match against frozen figure-eight archive)",
         "OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD python3 -m pytest test/test_twin_experiment.py -v",
         "",
-        "# 2. Regenerate the full 560-trial (2,240-evaluation) study, CSV, JSON, plot, and report",
+        "# 2. Regenerate this configuration into a fresh directory, preserving archived evidence",
+        'RUN_ROOT="$(mktemp -d)"',
         "OPENBLAS_NUM_THREADS=1 python3 scripts/run_twin_experiment.py \\",
-        "  --output-dir docs/experiments_twin_generalization \\",
-        "  --report-md docs/DIGITAL_TWIN_EXPERIMENT.md",
+        '  --output-dir "$RUN_ROOT/study" --report-md "$RUN_ROOT/report.md" \\',
+        f"  --duration {meta['duration_s']:g} --seeds {' '.join(map(str, meta['seeds']))}",
         "",
         "# 3. Verify frozen 2026-11-22 twin audit archive remains bit-identical at 1e-12",
         "OPENBLAS_NUM_THREADS=1 python3 scripts/reproduce_twin_audit.py \\",
@@ -238,7 +249,8 @@ def write_study_markdown(md_path: Path, payload: Dict[str, object], fig_rel_link
         "",
     ])
     md_path.parent.mkdir(parents=True, exist_ok=True)
-    md_path.write_text("\n".join(lines))
+    with md_path.open("x", encoding="utf-8") as handle:
+        handle.write("\n".join(lines))
 
 
 def run_study(
@@ -247,8 +259,24 @@ def run_study(
     duration: float = 30.0,
     report_md: Path = None,
 ) -> Dict[str, object]:
+    if not seeds or any(type(seed) is not int or seed < 0 for seed in seeds) or len(set(seeds)) != len(seeds):
+        raise ValueError("Provide unique non-negative integer seeds")
+    if not math.isfinite(duration) or duration < 16.0:
+        raise ValueError("Duration must be finite and include the full [12, 16) s fault window")
+    output_dir = Path(output_dir)
+    if output_dir.exists() or output_dir.is_symlink():
+        raise FileExistsError("Use a fresh output directory; existing evidence is preserved")
+    if report_md is not None:
+        report_md = Path(report_md)
+        if report_md.exists() or report_md.is_symlink():
+            raise FileExistsError("Use a fresh report path; existing evidence is preserved")
+        out_resolved, report_resolved = output_dir.resolve(), report_md.resolve()
+        if (out_resolved == report_resolved or out_resolved in report_resolved.parents
+                or report_resolved in out_resolved.parents):
+            raise ValueError("Optional report path must be separate from the output directory")
+
     frozen_hashes = verify_frozen_archive_hashes(ROOT)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=False)
 
     all_trials: List[Dict[str, object]] = []
     cell_summaries: List[Dict[str, object]] = []
@@ -356,7 +384,8 @@ def main() -> None:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=ROOT / "docs/experiments_twin_generalization",
+        required=True,
+        help="New directory for run outputs (must not exist)",
     )
     parser.add_argument(
         "--seeds",
