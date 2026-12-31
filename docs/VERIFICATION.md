@@ -2,7 +2,7 @@
 
 ## 1. Offline Twin, Slip-Detector & Multi-Trajectory Generalization Checks
 
-From the repository root with `PYTHONPATH=$PWD` and `OPENBLAS_NUM_THREADS=1`:
+From the repository root with `PYTHONPATH=$PWD` and `OPENBLAS_NUM_THREADS=1`. Use an explicit, fresh output directory for each twin study. Existing evidence and report files are not overwritten; older archived regeneration commands referring to tracked paths must be redirected to a new directory. A subset of seeds is a smoke check, not the archived full study. The fault window must fit within the requested duration, and seeds must be unique.
 
 ```bash
 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/amr-mpl PYTHONPATH=$PWD \
@@ -12,9 +12,10 @@ OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/amr-mpl PYTHONPATH=$PWD \
 OPENBLAS_NUM_THREADS=1 PYTHONPATH=$PWD \
   python3 scripts/reproduce_twin_audit.py --output-dir /tmp/amr-twin-audit-quick --seeds 1201 1202 --verify-archive
 
+RUN_ROOT="$(mktemp -d)"
 OPENBLAS_NUM_THREADS=1 MPLCONFIGDIR=/tmp/amr-mpl PYTHONPATH=$PWD \
   python3 scripts/run_twin_experiment.py \
-  --output-dir /tmp/amr-twin-study-check --seeds 2001 2002
+  --output-dir "$RUN_ROOT/study" --seeds 2001 2002
 ```
 
 - Omit `--seeds` on `reproduce_twin_audit.py` to run all ten archived seeds (`1201`–`1210`); per-seed metrics are verified against the frozen `2026-11-22` archive at absolute tolerance `1e-12` (see [docs/TWIN_AUDIT.md](TWIN_AUDIT.md)).
