@@ -1,5 +1,6 @@
 """Unit, archive-equivalence, and CLI regression tests for the multi-trajectory digital twin experiment."""
 
+import importlib.util
 import json
 import math
 from pathlib import Path
@@ -147,3 +148,88 @@ def test_cli_runner_smoke(tmp_path):
     assert (out_dir / "trials.csv").is_file()
     assert (out_dir / "comparison.png").is_file()
     assert md_out.is_file()
+    report = (out_dir / "REPORT.md").read_text()
+    assert "`56` paired trials (`224` estimator evaluations)" in report
+    assert "seeds (`2`): `2001, 2002`" in report
+    assert "Non-reference configuration" in report
+    assert "Hypothesis Checks (`2` Seeds" in report
+    assert "`20` Seeds `2001..2020`" not in report
+    assert "docs/experiments_twin_generalization" not in report
+
+def _load_study_runner():
+    spec = importlib.util.spec_from_file_location(
+        "study_runner_under_test", ROOT / "scripts" / "run_twin_experiment.py"
+    )
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    return runner
+
+
+@pytest.mark.parametrize("case, error", [
+    ("existing_dir", FileExistsError),
+    ("existing_report", FileExistsError),
+    ("report_inside_output", ValueError),
+    ("duplicate_seeds", ValueError),
+    ("empty_seeds", ValueError),
+    ("negative_seed", ValueError),
+    ("short_duration", ValueError),
+    ("nonfinite_duration", ValueError),
+])
+def test_study_preflight_preserves_evidence(tmp_path, monkeypatch, case, error):
+    runner = _load_study_runner()
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid run reached the archived source check or simulation")
+    monkeypatch.setattr(runner, "verify_frozen_archive_hashes", unexpected)
+    monkeypatch.setattr(runner, "run_paired_trial", unexpected)
+
+    out = tmp_path / "study"
+    report = tmp_path / "report.md"
+    seeds = [2001, 2002]
+    duration = 30.0
+    if case == "existing_dir":
+        out.mkdir()
+        (out / "summary.json").write_bytes(b"archived summary")
+    elif case == "existing_report":
+        report.write_bytes(b"archived report")
+    elif case == "report_inside_output":
+        report = out / "summary.json"
+    elif case == "duplicate_seeds":
+        seeds = [2001, 2001]
+    elif case == "empty_seeds":
+        seeds = []
+    elif case == "negative_seed":
+        seeds = [-1, 2001]
+    elif case == "short_duration":
+        duration = 15.0
+    elif case == "nonfinite_duration":
+        duration = math.nan
+
+    with pytest.raises(error):
+        runner.run_study(out, seeds, duration, report)
+    if case == "existing_dir":
+        assert (out / "summary.json").read_bytes() == b"archived summary"
+    else:
+        assert not out.exists()
+    if case == "existing_report":
+        assert report.read_bytes() == b"archived report"
+    else:
+        assert not report.exists()
+
+
+def test_cli_requires_explicit_output_path(monkeypatch):
+    runner = _load_study_runner()
+    monkeypatch.setattr(sys, "argv", ["run_twin_experiment.py"])
+    monkeypatch.setattr(runner, "run_study", lambda *a, **k: pytest.fail("must not run"))
+    with pytest.raises(SystemExit) as exc:
+        runner.main()
+    assert exc.value.code == 2
+
+
+def test_report_writer_refuses_existing_file(tmp_path):
+    runner = _load_study_runner()
+    payload = json.loads((ROOT / "docs/experiments_twin_generalization/summary.json").read_text())
+    report = tmp_path / "REPORT.md"
+    report.write_bytes(b"archived report")
+    with pytest.raises(FileExistsError):
+        runner.write_study_markdown(report, payload, "comparison.png")
+    assert report.read_bytes() == b"archived report"
