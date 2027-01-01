@@ -1,0 +1,15 @@
+# Passive startup diagnostics (simulation only)
+
+This opt-in, bounded evidence capture uses the original 10-second timestamp-paired experiment, retaining all gates, the original launch and existing control/estimator/watchdog semantics. No hardware, tuning, startup delay, gains change, new control command or inferred accuracy result. The instrumentation can itself change scheduling; one instrumented simulation is not a causal experiment.
+
+The capture starts the normal headless Gazebo launch in an isolated domain. Pass `--startup-diagnostics` to the existing CLI; the child environment enables the separate trace files in the fresh output directory. The standard telemetry JSON and raw timed capture are unchanged. Diagnostic files:
+
+- `controller-startup.csv`: initial ROS time, first and transition odometry reception outcomes (timestamp validity/freshness, pose validity, ordering, accepted), control states/reasons (no state, stale/future state, invalid dt, active), source stamp, age, dt, elapsed, commands already emitted. Reasons follow existing branch priority; numeric age/dt retain other concurrent condition information.
+- `ekf-startup.json`: first/transition wheel odom and IMU acceptance/rejection, EKF invalid dt / sensor-not-fresh / actual filtered publication, source ROS stamps.
+- `watchdog-startup.json`: actual first/transition receipt and forwarding classification, freshness of the watchdog's previously received commands. Twist has no source stamp. Monotonic receipt timing is not ROS source time.
+- `observer-startup.json`: first observed positive and progressing clock, truth/estimate reception, active/stopped telemetry transitions, graph presence sampled at 5 Hz, and command-topic receipt classification. Graph presence is not exact discovery time or proof of delivery. ROS stamps and process-local monotonic observations are separate clocks; do not subtract across clocks. Extra subscribers can perturb scheduling.
+- `startup-summary.json`: bounded trace counts and selected milestones; missing events stay null and explicitly fail the diagnostic completeness check.
+
+Per-process traces retain at most 128 reason transitions, not one row per control tick. The C++ recorder buffers bounded trace records and flushes when the node is destroyed; Python equivalents save at shutdown. If a process is forcibly terminated before saving, a trace may be missing and the diagnostic workflow fails explicitly. Traces cannot prove why DDS discovery or scheduling differs from prior runs. No diagnostic gate changes the capture scoring or launch timing.
+
+The prior 30-second draft repetitions showed substantial tracking variation associated with first-reference phase and startup error, while an earlier strict 10-second capture failed because the observer saw early reference before clock/truth/estimate support. This new optional trace separates actual EKF publication, controller acceptance/activation and passive recorder observation to help investigate those distinct timing hypotheses. No retrospective change to earlier metrics or protocol.

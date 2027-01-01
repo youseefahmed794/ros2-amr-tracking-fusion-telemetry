@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 import math
+import os
+from pathlib import Path
 import json
 import rclpy
 from rclpy.node import Node
@@ -11,6 +13,7 @@ from geometry_msgs.msg import Quaternion
 from std_msgs.msg import String
 from .core import VelocityEKF
 from .freshness import TimestampGate
+from .startup_observation import SparseStartupTrace
 
 
 def yaw_to_quaternion(yaw: float) -> Quaternion:
@@ -34,6 +37,8 @@ class EKFLocalizationNode(Node):
 
     def __init__(self):
         super().__init__('ekf_localization_node')
+        directory = os.environ.get('AMR_STARTUP_DIAGNOSTICS_DIR')
+        self.startup_trace = SparseStartupTrace(Path(directory) / 'ekf-startup.json' if directory else None)
 
         # Declare explicit parameters with default values
         self.declare_parameter('publish_rate_hz', 50.0)
@@ -92,6 +97,7 @@ class EKFLocalizationNode(Node):
         self.create_timer(1.0, self.publish_bias_status)
         self.last_time = self.get_clock().now()
         self.timer = self.create_timer(1.0 / rate_hz, self.predict_and_publish)
+        self.startup_trace.observe("startup", "initialized", ros_ns=self.last_time.nanoseconds)
         self.get_logger().info('EKF Localization Node initialized at %.1f Hz.' % rate_hz)
 
     def publish_bias_status(self):
@@ -115,11 +121,15 @@ class EKFLocalizationNode(Node):
         # Validate sampling time dt to protect filter stability against clock jitter
         if dt <= 0.0 or dt > 0.5:
             self.get_logger().warn(f'Invalid or excessive EKF dt detected ({dt:.4f}s). Skipping step.')
+            self.startup_trace.observe('publish_state', 'invalid_dt', ros_ns=now.nanoseconds, dt_sec=dt)
             return
 
         # Do not publish fresh-looking state when either sensor has stopped.
         if any(stamp is None or not 0 <= (now-stamp).nanoseconds*1e-9 < 0.5
                for stamp in (self.last_odom, self.last_imu)):
+            self.startup_trace.observe("publish_state", "sensor_not_fresh", ros_ns=now.nanoseconds, dt_sec=dt,
+                                       last_odom_receipt_ros_ns=self.last_odom.nanoseconds if self.last_odom else None,
+                                       last_imu_receipt_ros_ns=self.last_imu.nanoseconds if self.last_imu else None)
             return
         self.filter.predict(dt)
 
@@ -140,23 +150,33 @@ class EKFLocalizationNode(Node):
         msg.twist.covariance[0] = float(self.filter.P[3, 3])
         msg.twist.covariance[35] = float(self.filter.P[4, 4])
         self.filtered_pub.publish(msg)
+        self.startup_trace.observe("publish_state", "filtered_published", ros_ns=now.nanoseconds,
+                                   source_ns=now.nanoseconds, dt_sec=dt)
 
     def odom_callback(self, msg: Odometry):
         now = self.get_clock().now()
         stamp = msg.header.stamp.sec*1_000_000_000+msg.header.stamp.nanosec
         if not self.odom_gate.accept(stamp, now.nanoseconds):
+            self.startup_trace.observe("wheel_odom", "timestamp_rejected", ros_ns=now.nanoseconds, source_ns=stamp)
             return
         if self.filter.update([msg.twist.twist.linear.x, msg.twist.twist.angular.z],
                               (3, 4), self.filter.R_odom):
             self.last_odom = self.get_clock().now()
+            self.startup_trace.observe("wheel_odom", "accepted", ros_ns=now.nanoseconds, source_ns=stamp)
+        else:
+            self.startup_trace.observe("wheel_odom", "filter_rejected", ros_ns=now.nanoseconds, source_ns=stamp)
 
     def imu_callback(self, msg: Imu):
         now = self.get_clock().now()
         stamp = msg.header.stamp.sec*1_000_000_000+msg.header.stamp.nanosec
         if not self.imu_gate.accept(stamp, now.nanoseconds):
+            self.startup_trace.observe("imu", "timestamp_rejected", ros_ns=now.nanoseconds, source_ns=stamp)
             return
         if self.filter.update_imu(msg.angular_velocity.z):
             self.last_imu = self.get_clock().now()
+            self.startup_trace.observe("imu", "accepted", ros_ns=now.nanoseconds, source_ns=stamp)
+        else:
+            self.startup_trace.observe("imu", "filter_rejected", ros_ns=now.nanoseconds, source_ns=stamp)
 
 
 def main(args=None):
@@ -167,7 +187,10 @@ def main(args=None):
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        node.destroy_node()
+        try:
+            node.startup_trace.save()
+        finally:
+            node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
 
