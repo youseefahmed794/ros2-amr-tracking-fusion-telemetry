@@ -17,6 +17,7 @@ from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from .core import Tracker, reference
 from .freshness import TimestampGate
+from .reference_epoch import ReferenceEpoch
 
 try:
     import websockets
@@ -111,7 +112,7 @@ class AdaptiveAMRControllerNode(Node):
         self.yaw = 0.0
         self.current_v = 0.0
 
-        self.start_time = self.get_clock().now()
+        self.reference_epoch = ReferenceEpoch()
         self.last_control_time = self.get_clock().now()
 
         # Latest telemetry snapshot protected by lock for thread-safe async streaming
@@ -189,7 +190,13 @@ class AdaptiveAMRControllerNode(Node):
             self.get_logger().warn(f'Control dt out of bounds ({dt:.4f}s); stopping.')
             return
 
-        elapsed = (now - self.start_time).nanoseconds * 1e-9
+        elapsed_ns = self.reference_epoch.elapsed_ns(now.nanoseconds)
+        # A clock regression before the fixed epoch cannot yield a valid
+        # reference phase. Stop without rebasing; existing guards are unchanged.
+        if elapsed_ns is None:
+            self.stop_motion()
+            return
+        elapsed = elapsed_ns * 1e-9
         x_r, y_r, theta_r, v_r, omega_r = self.get_reference_trajectory(elapsed)
 
         dx, dy = x_r-self.pose_x, y_r-self.pose_y
