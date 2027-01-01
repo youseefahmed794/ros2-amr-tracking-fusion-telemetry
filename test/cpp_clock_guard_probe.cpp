@@ -19,6 +19,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "ros2_amr_nmpc_telemetry/tracker.hpp"
+#include "ros2_amr_nmpc_telemetry/reference_epoch.hpp"
 #include "rcl/time.h"
 
 #define AMR_CONTROLLER_NO_MAIN
@@ -60,8 +61,8 @@ int main(int argc, char ** argv)
       "Expected only the isolated test observer on controller outputs");
     auto clock = controller->get_clock();
     check(clock->get_clock_type() == RCL_ROS_TIME, "ROS clock required");
+    const int64_t base = controller->last_time_.nanoseconds();
     check(rcl_enable_ros_time_override(clock->get_clock_handle()) == RCL_RET_OK, "clock override");
-    const int64_t base = controller->start_time_.nanoseconds();
     auto set_time = [&](int64_t delta) {
       check(rcl_set_ros_time_override(clock->get_clock_handle(), base + delta) == RCL_RET_OK,
         "set synthetic clock");
@@ -75,7 +76,7 @@ int main(int argc, char ** argv)
       check(controller->have_state_ && controller->state_time_.nanoseconds() == base + stamp,
         "synthetic state not accepted");
     };
-    auto tick = [&](bool stop, const char * label) {
+    auto tick = [&](bool stop, const char * label, double expected_elapsed = -1.0) {
       commands.clear();
       telemetry.clear();
       controller->control_callback();
@@ -89,16 +90,33 @@ int main(int argc, char ** argv)
       const bool zero = c.linear.x == 0.0 && c.angular.z == 0.0;
       const bool stopped = telemetry.front().find("\"status\":\"stopped\"") != std::string::npos;
       check(zero == stop && stopped == stop, label);
+      if (!stop) {
+        std::ostringstream expected;
+        expected << std::fixed << std::setprecision(6)
+                 << "\"timestamp_sec\":" << expected_elapsed;
+        check(telemetry.front().find(expected.str()) != std::string::npos, "reference epoch mismatch");
+      }
       std::cout << label << ": verified actual command/telemetry " << (stop ? "stop" : "active") << '\n';
     };
     set_time(1000000000LL); tick(true, "startup no state");
-    set_time(1040000000LL); state(1040000000LL); tick(false, "positive dt, fresh state");
+    check(!controller->reference_epoch_.origin_ns(), "no-state stop armed epoch");
+    set_time(1000000000LL); state(1000000000LL); tick(true, "fresh state but zero dt before epoch");
+    check(!controller->reference_epoch_.origin_ns(), "invalid dt armed epoch");
+    set_time(1040000000LL); state(1040000000LL); tick(false, "first valid active tick epoch zero", 0.0);
+    const auto fixed = controller->reference_epoch_.origin_ns();
+    check(fixed && *fixed == base + 1040000000LL, "incorrect epoch");
     set_time(1040000000LL); tick(true, "zero dt with fresh cached state");
     set_time(1179000000LL); tick(true, "139 ms dt with still-fresh cached state");
-    set_time(1219000000LL); state(1219000000LL); tick(false, "recovery at valid dt");
+    set_time(1219000000LL); state(1219000000LL); tick(false, "recovery at valid dt, no rebase", 0.179);
     set_time(1259000000LL); state(1260000000LL);
     tick(true, "accepted odometry 1 ms ahead of clock, positive dt");
-    set_time(1299000000LL); state(1299000000LL); tick(false, "recovery after future state");
+    set_time(1299000000LL); state(1299000000LL); tick(false, "recovery after future state", 0.259);
+    set_time(1339000000LL); state(1339000000LL); tick(false, "next active phase advances", 0.299);
+    set_time(1039000000LL); tick(true, "backward clock before epoch");
+    check(controller->reference_epoch_.origin_ns() == fixed, "clock regression rebased epoch");
+    set_time(1400000000LL); state(1400000000LL); tick(true, "large forward jump");
+    set_time(1440000000LL); state(1440000000LL); tick(false, "recovery after jump, original epoch", 0.400);
+    check(controller->reference_epoch_.origin_ns() == fixed, "stop or recovery rebased epoch");
     controller->stop_motion();
     rclcpp::shutdown();
     return 0;

@@ -15,6 +15,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "ros2_amr_nmpc_telemetry/tracker.hpp"
+#include "ros2_amr_nmpc_telemetry/reference_epoch.hpp"
 
 namespace amr_control
 {
@@ -51,8 +52,7 @@ public:
       std::bind(&AdaptiveControllerCppNode::odom_callback, this, std::placeholders::_1), options);
     cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", qos);
     telemetry_pub_ = create_publisher<std_msgs::msg::String>("/controller/telemetry_json", 10);
-    start_time_ = get_clock()->now();
-    last_time_ = start_time_;
+    last_time_ = get_clock()->now();
     timer_ = create_wall_timer(std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::duration<double>(1.0 / rate)),
       std::bind(&AdaptiveControllerCppNode::control_callback, this), control_group_);
@@ -144,7 +144,14 @@ private:
       stop_motion();
       return;
     }
-    const double elapsed = (now - start_time_).seconds();
+    const auto elapsed_ns = reference_epoch_.elapsed_ns(now.nanoseconds());
+    // Do not rebase after a clock regression below the fixed epoch.
+    // Refuse negative reference phase; preserve existing dt and state guards.
+    if (!elapsed_ns) {
+      stop_motion();
+      return;
+    }
+    const double elapsed = static_cast<double>(*elapsed_ns) * 1e-9;
     const auto ref = reference(elapsed);
     const auto command = tracker_.step(pose, elapsed, dt);
     geometry_msgs::msg::Twist cmd;
@@ -171,7 +178,7 @@ private:
   std::array<double, 3> pose_{};
   bool have_state_{false};
   double state_timeout_{0.5};
-  rclcpp::Time start_time_{0, 0, RCL_ROS_TIME};
+  ReferenceEpoch reference_epoch_;
   rclcpp::Time last_time_{0, 0, RCL_ROS_TIME};
   rclcpp::Time state_time_{0, 0, RCL_ROS_TIME};
   rclcpp::CallbackGroup::SharedPtr odom_group_, control_group_;

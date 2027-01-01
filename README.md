@@ -66,7 +66,7 @@ ros2 launch ros2_amr_nmpc_telemetry amr_simulation.launch.py controller:=python
 # Add rviz:=true on a graphical host; seed:=42 and scenario:=slip are examples.
 ```
 
-The numerical simulator uses wall time and does not publish `/clock`. For external sensor publishers and a driver consuming `/cmd_vel`, use `amr_closed_loop.launch.py` instead. The reference starts at controller startup: `x=3 sin(0.25t)`, `y=3 sin(0.25t) cos(0.25t)`. This launch is not a hardware deployment procedure.
+The numerical simulator uses wall time and does not publish `/clock`. For external sensor publishers and a driver consuming `/cmd_vel`, use `amr_closed_loop.launch.py` instead. The reference epoch starts once at the first active control tick that passes the existing state-freshness and dt guards (not constructor time); it is not rebased on stops or recovery. A clock regression before that epoch stops rather than emitting a negative reference phase. The reference is `x=3 sin(0.25t)`, `y=3 sin(0.25t) cos(0.25t)`. This launch is not a hardware deployment procedure.
 
 ```bash
 # After building and sourcing install/setup.bash; stop other launches first.
