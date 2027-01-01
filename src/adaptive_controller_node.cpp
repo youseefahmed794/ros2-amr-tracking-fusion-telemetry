@@ -15,6 +15,7 @@
 #include "nav_msgs/msg/odometry.hpp"
 #include "std_msgs/msg/string.hpp"
 #include "ros2_amr_nmpc_telemetry/tracker.hpp"
+#include "ros2_amr_nmpc_telemetry/startup_trace.hpp"
 
 namespace amr_control
 {
@@ -53,6 +54,7 @@ public:
     telemetry_pub_ = create_publisher<std_msgs::msg::String>("/controller/telemetry_json", 10);
     start_time_ = get_clock()->now();
     last_time_ = start_time_;
+    startup_trace_.record(0, "controller_initialized", start_time_.nanoseconds());
     timer_ = create_wall_timer(std::chrono::duration_cast<std::chrono::nanoseconds>(
         std::chrono::duration<double>(1.0 / rate)),
       std::bind(&AdaptiveControllerCppNode::control_callback, this), control_group_);
@@ -89,21 +91,32 @@ private:
     const auto stamp = rclcpp::Time(msg->header.stamp, get_clock()->get_clock_type());
     const double source_age = (now - stamp).seconds();
     if (stamp.nanoseconds() <= 0 || source_age > 0.25 || source_age < -0.02) {
+      startup_trace_.record(1, stamp.nanoseconds() <= 0 ? "odom_nonpositive_stamp" :
+        (source_age > 0.25 ? "odom_stale_source" : "odom_future_source"),
+        now.nanoseconds(), stamp.nanoseconds(), source_age);
       return;
     }
     const auto & p = msg->pose.pose.position;
     const auto & q = msg->pose.pose.orientation;
     const double norm = std::hypot(std::hypot(q.x, q.y), std::hypot(q.z, q.w));
     if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(norm) || norm < 1e-9) {
+      startup_trace_.record(1, "odom_invalid_pose", now.nanoseconds(),
+        stamp.nanoseconds(), source_age);
       return;
     }
     const double x = q.x / norm, y = q.y / norm, z = q.z / norm, w = q.w / norm;
     const double yaw = std::atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
     std::lock_guard<std::mutex> lock(state_mutex_);
-    if (have_state_ && stamp <= state_time_) {return;}
+    if (have_state_ && stamp <= state_time_) {
+      startup_trace_.record(1, "odom_nonincreasing_stamp", now.nanoseconds(),
+        stamp.nanoseconds(), source_age);
+      return;
+    }
     pose_ = {p.x, p.y, yaw};
     state_time_ = stamp;
     have_state_ = true;
+    startup_trace_.record(1, "odom_accepted", now.nanoseconds(),
+      stamp.nanoseconds(), source_age);
   }
 
   struct TimingScope
@@ -133,15 +146,29 @@ private:
     last_time_ = now;
     std::array<double, 3> pose;
     bool fresh;
+    bool observed_have_state;
+    double observed_age;
+    int64_t observed_stamp;
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
       const double age = have_state_ ? (now - state_time_).seconds() : -1.0;
       fresh = have_state_ && age >= 0.0 && age < state_timeout_;
+      observed_have_state = have_state_;
+      observed_age = age;
+      observed_stamp = have_state_ ? state_time_.nanoseconds() : -1;
       pose = pose_;
     }
     // A wall timer still runs while simulated ROS time is paused: stop on dt=0.
     if (!fresh || !std::isfinite(dt) || dt <= 1e-5 || dt > 0.1) {
       stop_motion();
+      if (startup_trace_.enabled()) {
+        const char * reason = !observed_have_state ? "stop_no_accepted_state" :
+          (!fresh ? (observed_age < 0 ? "stop_state_future" : "stop_state_stale") :
+          (!std::isfinite(dt) ? "stop_dt_nonfinite" :
+          (dt <= 1e-5 ? "stop_dt_nonpositive" : "stop_dt_too_large")));
+        startup_trace_.record(2, reason, now.nanoseconds(), observed_stamp,
+          observed_age, dt, (now - start_time_).seconds(), 0.0, 0.0);
+      }
       return;
     }
     const double elapsed = (now - start_time_).seconds();
@@ -162,8 +189,11 @@ private:
     std_msgs::msg::String diagnostic;
     diagnostic.data = json.str();
     telemetry_pub_->publish(diagnostic);
+    startup_trace_.record(2, "active", now.nanoseconds(), observed_stamp,
+      observed_age, dt, elapsed, command[0], command[1]);
   }
 
+  StartupTrace startup_trace_;
   std::string timing_path_;
   std::vector<std::array<int64_t, 2>> timing_samples_;
   Tracker tracker_;
