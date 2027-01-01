@@ -35,6 +35,7 @@ install(FILES LICENSE THIRD_PARTY_NOTICES.md README.md DESTINATION share/${PROJE
 
 if(BUILD_TESTING)
   find_package(ament_cmake_pytest REQUIRED)
+  find_package(rcl REQUIRED)
   ament_add_pytest_test(python_core test/test_core.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
     ENV OPENBLAS_NUM_THREADS=1)
@@ -79,6 +80,9 @@ if(BUILD_TESTING)
   target_include_directories(cpp_ros_smoke PRIVATE include)
   ament_target_dependencies(cpp_ros_smoke rclcpp geometry_msgs nav_msgs std_msgs)
   add_test(NAME cpp_ros_smoke COMMAND cpp_ros_smoke)
+  add_executable(cpp_clock_guard_probe test/cpp_clock_guard_probe.cpp)
+  target_include_directories(cpp_clock_guard_probe PRIVATE include)
+  ament_target_dependencies(cpp_clock_guard_probe rcl rclcpp geometry_msgs nav_msgs std_msgs)
   set_tests_properties(cpp_ros_smoke PROPERTIES TIMEOUT 30 ENVIRONMENT "ROS_LOG_DIR=/tmp/amr-cpp-test-logs;ROS_DOMAIN_ID=175")
 endif()
 ament_package()
