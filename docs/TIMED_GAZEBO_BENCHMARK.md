@@ -42,3 +42,17 @@ cmp /tmp/amr-timed-new/report.json /tmp/amr-timed-new/replayed-report.json
 ```
 
 Use a new output directory and report path each time. The runner retains raw measurement JSONL, a manifest including source commit, window/gates and cleanup status, a launch log and the report with SHA-256s of raw input and manifest. Offline replay must reproduce the same report byte-for-byte. The GitHub workflow uploads these files as an artifact even if a gate fails; failure is not a new accuracy result.
+
+## Recorded nominal simulation (2027-01-01)
+
+The new nominal 10 s simulated capture in [CI run 53129475932](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/actions/runs/53129475932), introduced by [PR #7](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/pull/7), measured **0.096956296 m (9.70 cm) tracking XY RMSE** (251/251 observed reference queries paired, 99.7% time-span coverage) and **0.033458353 m (3.35 cm) estimation XY RMSE** (497/497 observed EKF queries paired, 99.2% time-span coverage). Observed pairing is not DDS delivery rate. This is one nominal simulation, not a remeasurement of the December recording, a comparative improvement, or evidence of hardware accuracy.
+
+| Measure | Result |
+| --- | --- |
+| Declared ROS simulation window | 0.064–10.064 s |
+| Reference pairing | 22 exact, 229 interpolated; max paired gap 41 ms |
+| EKF pairing | 497 exact, 0 interpolated; max paired gap 76 ms |
+| Ground truth | 513 records; max source gap 20 ms |
+| Origin, source and cleanup gates | All passed; no invalid/reset/frame issue counters |
+
+The [raw evidence artifact](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/actions/runs/53129475932/artifacts/18397616719) contains the capture and byte-identical replay, manifest and launch logs. Independent direct recomputation agreed within 1e-12 m. The matched seven-file implementation was merged as `e3f90a5a86a7abbcfc357ed94b7da7415a31a0bf`; [post-merge CI](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/actions/runs/53140288966) also passed the standard ROS regression suite. The post-merge regression is not a second Gazebo capture.

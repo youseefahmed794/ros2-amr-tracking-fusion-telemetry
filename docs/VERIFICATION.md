@@ -35,7 +35,7 @@ colcon test --packages-select ros2_amr_nmpc_telemetry --return-code-on-test-fail
 colcon test-result --verbose
 ```
 
-`colcon test` executes all registered `CTest` targets (`python_core`, `gyro_bias`, `simulation_faults`, `simulation_assets`, `slip_detector`, `digital_twin`, `twin_replay`, `twin_experiment`, `runtime_nodes`, `cpp_python_parity`, and `cpp_ros_smoke`).
+`colcon test` executes all registered `CTest` targets (`python_core`, `gyro_bias`, `simulation_faults`, `simulation_assets`, `slip_detector`, `digital_twin`, `twin_replay`, `twin_experiment`, `runtime_nodes`, `cpp_python_parity`, `cpp_ros_smoke`, and `timed_benchmark`).
 
 ## 3. Recorded Verification
 
@@ -44,6 +44,11 @@ colcon test-result --verbose
   - Frozen archive check (`reproduce_twin_audit.py --seeds 1201 1202 --verify-archive`): `ARCHIVE_VERIFIED: True` (`16` trials, all `8` archive-locked source SHA-256 hashes unchanged).
   - Full `560`-trial Digital Twin study (`run_twin_experiment.py`, seeds `2001..2020`): all four pre-declared hypotheses (`H1–H4`) confirmed with `10,000`-resample paired bootstrap 95% CIs ([docs/DIGITAL_TWIN_EXPERIMENT.md](DIGITAL_TWIN_EXPERIMENT.md)).
   - ROS 2 Jazzy `colcon build` + `colcon test` (`11` CTest suites): **`colcon test-result` 92 tests, 0 errors, 0 failures, 0 skipped**.
+
+- **Recorded 2027-01-01:**
+  - [Merged-main CI 53140288966](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/actions/runs/53140288966), commit `e3f90a5a86a7abbcfc357ed94b7da7415a31a0bf`: ROS 2 Jazzy build and **140 colcon test entries, 0 errors, 0 failures, 0 skips**, paired offline audit, frozen archive and gyro-bias regression checks passed; the count is software tests, not independent experiments.
+  - [PR #7](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/pull/7) [Gazebo CI 53129475932](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/actions/runs/53129475932) passed 35 timestamp-pairing offline fixtures, headless build/capture, and byte-identical replay. The new nominal 10 s simulated capture in [CI run 53129475932](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/actions/runs/53129475932), introduced by [PR #7](https://github.com/youseefahmed794/ros2-amr-tracking-fusion-telemetry/pull/7), measured **0.096956296 m (9.70 cm) tracking XY RMSE** (251/251 observed reference queries paired, 99.7% time-span coverage) and **0.033458353 m (3.35 cm) estimation XY RMSE** (497/497 observed EKF queries paired, 99.2% time-span coverage). Observed pairing is not DDS delivery rate. This is one nominal simulation, not a remeasurement of the December recording, a comparative improvement, or evidence of hardware accuracy.
+  - [Timestamp-paired measurement procedure and actual evidence](TIMED_GAZEBO_BENCHMARK.md).
 
 ## 4. What These Checks Do Not Establish
 
