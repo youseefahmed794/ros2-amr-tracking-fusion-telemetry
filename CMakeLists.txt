@@ -62,6 +62,10 @@ if(BUILD_TESTING)
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
     ENV OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 MPLCONFIGDIR=/tmp/amr-twin-mpl
     TIMEOUT 90)
+  ament_add_pytest_test(timed_benchmark test/test_timed_benchmark.py
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+    ENV PYTHONDONTWRITEBYTECODE=1
+    TIMEOUT 30)
   ament_add_pytest_test(runtime_nodes test/test_runtime_nodes.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
     ENV ROS_DOMAIN_ID=183 ROS_LOG_DIR=/tmp/amr-runtime-node-tests OPENBLAS_NUM_THREADS=1
