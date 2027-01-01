@@ -74,7 +74,7 @@ jobs:
         if: always()
         shell: bash
         working-directory: ws/src/ros2_amr_nmpc_telemetry
-        run: python3 scripts/verify_readiness_decision.py /tmp/amr-readiness-gazebo
+        run: PYTHONPATH="$PWD" python3 scripts/verify_readiness_decision.py /tmp/amr-readiness-gazebo
       - uses: actions/upload-artifact@v4
         if: always()
         with:
