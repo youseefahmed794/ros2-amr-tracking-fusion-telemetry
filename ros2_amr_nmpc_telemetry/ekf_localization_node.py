@@ -5,6 +5,7 @@ from pathlib import Path
 import json
 import rclpy
 from rclpy.node import Node
+from rclpy.event_handler import PublisherEventCallbacks, UnsupportedEventTypeError
 from rclpy.executors import ExternalShutdownException
 from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy, DurabilityPolicy
 from nav_msgs.msg import Odometry
@@ -39,6 +40,9 @@ class EKFLocalizationNode(Node):
         super().__init__('ekf_localization_node')
         directory = os.environ.get('AMR_STARTUP_DIAGNOSTICS_DIR')
         self.startup_trace = SparseStartupTrace(Path(directory) / 'ekf-startup.json' if directory else None)
+        self.dds_enabled = bool(directory and os.environ.get('AMR_DDS_DIAGNOSTICS') == '1')
+        self.dds_trace = SparseStartupTrace(Path(directory) / 'ekf-dds.json' if self.dds_enabled else None)
+        self.dds_first_publication = False
 
         # Declare explicit parameters with default values
         self.declare_parameter('publish_rate_hz', 50.0)
@@ -89,9 +93,21 @@ class EKFLocalizationNode(Node):
         self.imu_sub = self.create_subscription(
             Imu, '/imu/data', self.imu_callback, sensor_qos
         )
-        self.filtered_pub = self.create_publisher(
-            Odometry, '/odometry/filtered', reliable_qos
-        )
+        if self.dds_enabled:
+            self.dds_trace.observe("publisher", "creation_requested", ros_ns=self.get_clock().now().nanoseconds)
+            try:
+                self.filtered_pub = self.create_publisher(
+                    Odometry, '/odometry/filtered', reliable_qos,
+                    event_callbacks=PublisherEventCallbacks(matched=self.on_dds_matched))
+            except UnsupportedEventTypeError:
+                self.dds_trace.observe("publisher", "matched_event_unsupported")
+                self.dds_trace.save()
+                raise
+            self.dds_trace.observe("publisher", "created", ros_ns=self.get_clock().now().nanoseconds)
+        else:
+            self.filtered_pub = self.create_publisher(
+                Odometry, '/odometry/filtered', reliable_qos
+            )
 
         self.bias_pub = self.create_publisher(String, '/localization/gyro_bias', 10)
         self.create_timer(1.0, self.publish_bias_status)
@@ -99,6 +115,15 @@ class EKFLocalizationNode(Node):
         self.timer = self.create_timer(1.0 / rate_hz, self.predict_and_publish)
         self.startup_trace.observe("startup", "initialized", ros_ns=self.last_time.nanoseconds)
         self.get_logger().info('EKF Localization Node initialized at %.1f Hz.' % rate_hz)
+
+    def on_dds_matched(self, info):
+        # Middleware event payload; callback execution may be scheduled later.
+        fields = dict(current_count=info.current_count, total_count=info.total_count,
+                      current_count_change=info.current_count_change,
+                      total_count_change=info.total_count_change)
+        reason = ":".join(str(v) for v in fields.values())
+        self.dds_trace.observe("publisher_matched_callback", reason,
+                               ros_ns=self.get_clock().now().nanoseconds, **fields)
 
     def publish_bias_status(self):
         now = self.get_clock().now()
@@ -150,6 +175,13 @@ class EKFLocalizationNode(Node):
         msg.twist.covariance[0] = float(self.filter.P[3, 3])
         msg.twist.covariance[35] = float(self.filter.P[4, 4])
         self.filtered_pub.publish(msg)
+        if self.dds_enabled and not self.dds_first_publication:
+            self.dds_first_publication = True
+            # A single post-publication snapshot, not a per-tick query or gate.
+            self.dds_trace.observe("first_publication_snapshot", "post_publish_count",
+                                   source_ns=now.nanoseconds,
+                                   ros_ns=self.get_clock().now().nanoseconds,
+                                   matched_subscriber_count=self.filtered_pub.get_subscription_count())
         self.startup_trace.observe("publish_state", "filtered_published", ros_ns=now.nanoseconds,
                                    source_ns=now.nanoseconds, dt_sec=dt)
 
@@ -189,6 +221,7 @@ def main(args=None):
     finally:
         try:
             node.startup_trace.save()
+            node.dds_trace.save()
         finally:
             node.destroy_node()
         if rclpy.ok():

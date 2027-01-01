@@ -16,6 +16,7 @@
 #include "std_msgs/msg/string.hpp"
 #include "ros2_amr_nmpc_telemetry/tracker.hpp"
 #include "ros2_amr_nmpc_telemetry/startup_trace.hpp"
+#include "ros2_amr_nmpc_telemetry/dds_startup_trace.hpp"
 
 namespace amr_control
 {
@@ -48,8 +49,18 @@ public:
     rclcpp::SubscriptionOptions options;
     options.callback_group = odom_group_;
     const auto qos = rclcpp::QoS(10).reliable();
+    if (dds_trace_.enabled()) {
+      dds_trace_.record("subscription_create_requested", get_clock()->now().nanoseconds());
+      options.event_callbacks.matched_callback = [this](rclcpp::MatchedInfo & info) {
+        dds_trace_.record("subscription_matched_callback", get_clock()->now().nanoseconds(),
+          -1, info.current_count, info.total_count, info.current_count_change, info.total_count_change);
+      };
+    }
     odom_sub_ = create_subscription<nav_msgs::msg::Odometry>("/odometry/filtered", qos,
       std::bind(&AdaptiveControllerCppNode::odom_callback, this, std::placeholders::_1), options);
+    if (dds_trace_.enabled()) {
+      dds_trace_.record("subscription_created", get_clock()->now().nanoseconds());
+    }
     cmd_pub_ = create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", qos);
     telemetry_pub_ = create_publisher<std_msgs::msg::String>("/controller/telemetry_json", 10);
     start_time_ = get_clock()->now();
@@ -89,6 +100,8 @@ private:
   {
     const auto now = get_clock()->now();
     const auto stamp = rclcpp::Time(msg->header.stamp, get_clock()->get_clock_type());
+    // Record callback entry before any validation; never changes validation.
+    dds_trace_.first_receive(now.nanoseconds(), stamp.nanoseconds());
     const double source_age = (now - stamp).seconds();
     if (stamp.nanoseconds() <= 0 || source_age > 0.25 || source_age < -0.02) {
       startup_trace_.record(1, stamp.nanoseconds() <= 0 ? "odom_nonpositive_stamp" :
@@ -194,6 +207,7 @@ private:
   }
 
   StartupTrace startup_trace_;
+  DdsStartupTrace dds_trace_;
   std::string timing_path_;
   std::vector<std::array<int64_t, 2>> timing_samples_;
   Tracker tracker_;
