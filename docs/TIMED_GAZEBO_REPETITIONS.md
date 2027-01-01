@@ -1,0 +1,13 @@
+# Predeclared nominal 30 s Gazebo repetitions
+
+This prospective protocol extends the new timestamp-paired Gazebo measurement, not the controller, estimator, plant or gain configuration. It does not modify the original evidence or 10 s default. It measures repetition across three separately initialized nominal headless simulations on standard public GitHub-hosted runners. No physical robot is attached.
+
+- Fixed design: three fresh simulations, labeled repetition 1, 2, 3 before execution, each scored for 30 simulated seconds starting at the first captured positive active C++ reference tick (the nominal figure-eight period is about 25.13 s). The same initial spawn and frame contract applies. Simulated-time trailing margin remains 0.20 s. The capture wall deadline is 180 s and the workflow job limit is 20 minutes.
+- The simulator seed is not explicitly controlled by this workflow; these are nominal repetitions, **not independently selected random seeds** or an independent statistical validation set.
+- No tuning, warm-up selection, run removal, or retry based on measured RMSE. Matrix fail-fast is disabled. Every attempt is retained, including incomplete/invalid capture reports and logs when available. If a repetition fails, report that failure and all completed results. No aggregate result is claimed unless all three pass.
+- Existing gates unchanged: valid source stamps and frames, initial origin tolerance 0.10 m, truth bracket at most 80 ms, paired gap at most 250 ms, observed pairing and time-span coverages each at least 90%. The pair-count floor scales from 100 in 10 s to 300 in 30 s. Same analyzer and independent replay. No sensor acquisition-time, DDS delivery-rate or hardware claim.
+- Each matrix job uses an isolated standard runner, unique Gazebo partition and fresh output directory. Cancellation requests latch; the process-group cleanup remains the responsibility of the capture. A hard runner termination may still prevent final artifacts; such an attempt is not a valid measurement.
+
+Report each repetition's tracking/estimation XY RMSE, pair counts and time-span coverage, and if all pass, the arithmetic mean and range of the three per-run RMSEs separately. Do not pool samples or infer confidence intervals from these three unseeded repetitions. See [measurement definition](TIMED_GAZEBO_BENCHMARK.md).
+
+Reproduction: the existing capture CLI accepts only 10 (default) or 30 simulated seconds; the longer workflow passes `--duration-seconds 30`. Replay the records and manifest via the unchanged offline analyzer. Each job retains its own artifact with raw records, manifest, capture and replay reports, and launch/build logs.

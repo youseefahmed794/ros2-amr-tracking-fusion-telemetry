@@ -281,3 +281,76 @@ def test_module_cli_replays_and_refuses_overwrite(tmp_path):
     replay = subprocess.run(cmd, check=False, capture_output=True)
     assert replay.returncode != 0
     assert out.read_bytes() == existing
+
+
+@pytest.mark.parametrize("duration,expected", [(10, (10*NS, 90, 100)), (30, (30*NS, 180, 300))])
+def test_capture_protocol_duration(duration, expected):
+    from ros2_amr_nmpc_telemetry.timed_capture_protocol import capture_protocol
+    assert capture_protocol(duration) == expected
+
+
+@pytest.mark.parametrize("duration", [0, -1, 9, 11, 29, 31, 30.0, True, "30", None])
+def test_capture_protocol_rejects_unapproved_duration(duration):
+    from ros2_amr_nmpc_telemetry.timed_capture_protocol import capture_protocol
+    with pytest.raises(ValueError):
+        capture_protocol(duration)
+
+
+def test_cancellation_latches_first_signal_and_does_not_interrupt_cleanup():
+    import signal
+    from ros2_amr_nmpc_telemetry.timed_capture_protocol import CaptureCancellation
+    cancel = CaptureCancellation()
+    cancel.check()
+    assert cancel.requested is None
+    cancel.request(signal.SIGTERM)
+    cancel.request(signal.SIGINT)
+    assert cancel.requested == signal.SIGTERM
+    with pytest.raises(RuntimeError, match="cancelled by signal"):
+        cancel.check()
+
+
+def test_cleanup_terminates_only_owned_session():
+    from ros2_amr_nmpc_telemetry.timed_capture_protocol import cleanup, group_alive
+    # Harmless independent OS processes; no ROS, hardware, or motion.
+    owned = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                             start_new_session=True, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                             start_new_session=True, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+    try:
+        assert cleanup(owned)
+        assert owned.poll() is not None and not group_alive(owned.pid)
+        assert other.poll() is None and group_alive(other.pid)
+        assert cleanup(owned)
+        assert cleanup(None)
+    finally:
+        cleanup(owned)
+        cleanup(other)
+
+
+@pytest.mark.parametrize("duration", [10, 30])
+def test_full_predeclared_window_and_truncated_capture(duration):
+    from ros2_amr_nmpc_telemetry.timed_capture_protocol import capture_protocol
+    window_ns, _, min_pairs = capture_protocol(duration)
+    start = 2 * NS
+    m = manifest(window_start_ns=start, window_end_ns=start+window_ns,
+                 max_truth_gap_ns=80_000_000, max_query_gap_ns=250_000_000,
+                 min_pairs=min_pairs, min_coverage=0.90)
+    records = [clock(1), pose("truth", 1, 0), pose("estimate", 1, 0)]
+    for tick in range(duration*20+1):
+        t = 2 + tick/20
+        records.extend((clock(t), pose("truth", t, 0), pose("estimate", t, 0), ref(t, 0)))
+    complete = analyze(records, m)
+    assert complete["passed"]
+    for metric in complete["metrics"].values():
+        assert metric["paired"] == duration*20+1
+        assert metric["paired_time_span_fraction"] == 1
+        assert metric["rmse_m"] == 0
+    # Keep clock support but remove all late measurement samples.
+    truncated = records[:(len(records)//2)] + [clock(2 + duration)]
+    incomplete = analyze(truncated, m)
+    assert not incomplete["passed"]
+    for metric in incomplete["metrics"].values():
+        assert "insufficient_time_span" in metric["failures"]
+        assert metric["rmse_m"] is None
